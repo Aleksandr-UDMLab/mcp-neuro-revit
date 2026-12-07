@@ -42,6 +42,8 @@ A batch tool with `dryRun` true still returns the check result.
 
 ## Interface
 
+These tools drive WPF windows in the Revit process, including a plugin window, and capture screenshots from Revit.
+
 | Tool | Behavior |
 | --- | --- |
 | `ui_list_windows` | Lists top-level windows of the Revit process. |

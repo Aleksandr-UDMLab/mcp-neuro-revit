@@ -1,7 +1,8 @@
 # Neuro Revit MCP
 
-Neuro Revit MCP is a Model Context Protocol server and an add-in for Autodesk Revit 2020–2027.
-An MCP client on Windows reads the open model, drives the Revit interface, and changes the model through a local add-in.
+Neuro Revit MCP is a Model Context Protocol server for developing Revit plugins.
+It drives WPF windows of plugins inside Autodesk Revit and takes screenshots from Revit.
+The same server reads the open model and applies model changes for Revit 2020–2027.
 
 ```mermaid
 flowchart LR
@@ -16,10 +17,10 @@ flowchart LR
 
 ## What it can do
 
+- Drive a plugin WPF window: find a control, click, type, and read its state.
+- Take a screenshot of a plugin window, a control, or the Revit window.
 - Read the active view, the selection, warnings, and element data.
 - Write parameters, create sheets, delete elements, and run C# in the open document.
-- Click, read, and screenshot the Revit interface.
-- Start Revit, and choose one copy when several are open.
 
 Parameter and sheet edits stay in a dry run until `dryRun` is false.
 `launch_revit` starts Revit in Viewer mode.
