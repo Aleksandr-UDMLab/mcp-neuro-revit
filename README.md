@@ -31,22 +31,23 @@ Tool names and arguments are in the [reference](docs/reference.md).
 
 ## Connect
 
-Close Revit.
-The machine needs Windows x64 and an installed Revit.
+Windows x64 and Revit 2020–2027.
 The .NET SDK is not required.
 
+1. Close Revit.
+2. Download [Neuro.RevitMcp-win-x64.zip](https://github.com/Aleksandr-UDMLab/mcp-neuro-revit/releases/latest/download/Neuro.RevitMcp-win-x64.zip).
+3. Expand the zip and open the `Neuro.RevitMcp` folder.
+4. Install the add-in and register the server in Cursor:
+
 ```powershell
-$dest = Join-Path $env:TEMP 'Neuro.RevitMcp-install'
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Invoke-WebRequest -Uri 'https://github.com/Aleksandr-UDMLab/mcp-neuro-revit/releases/latest/download/Neuro.RevitMcp-win-x64.zip' -OutFile (Join-Path $dest 'Neuro.RevitMcp-win-x64.zip')
-Expand-Archive -Force -Path (Join-Path $dest 'Neuro.RevitMcp-win-x64.zip') -DestinationPath $dest
-Set-Location (Join-Path $dest 'Neuro.RevitMcp')
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterCursor
 ```
 
-The script installs the add-in for each Revit found under `C:\Program Files\Autodesk` and registers `neuro-revit` in Cursor.
-Start Revit, allow the unsigned add-in, and restart the MCP client.
-`get_bridge_info` returns the add-in version and the Revit year when the channel is open.
+The script copies the add-in into each installed Revit and adds `neuro-revit` to Cursor.
+
+5. Start Revit and allow the unsigned add-in.
+6. Restart Cursor.
+7. `get_bridge_info` returns the add-in version and the Revit year when the channel is open.
 
 ## License
 
