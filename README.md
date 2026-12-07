@@ -17,17 +17,12 @@ flowchart LR
 
 ## What it can do
 
-- Drive a plugin WPF window: find a control, click, type, and read its state.
-- Take a screenshot of a plugin window, a control, or the Revit window.
-- Start with Revit. No command inside Revit has to be switched on.
-- Work with several open Revit processes at once, including two copies of the same year.
-- Read the active view, the selection, warnings, and element data.
-- Write parameters, create sheets, delete elements, and run C# in the open document.
-
-Parameter and sheet edits stay in a dry run until `dryRun` is false.
-`launch_revit` starts Revit in Viewer mode.
-View export through the Revit API is unavailable in Viewer mode.
-A screenshot of the window still works.
+- Drive a plugin WPF window inside the Revit process: find a control, click, type, toggle, and wait until it appears.
+- Take a pixel screenshot of that window, one control, or the Revit window. The screenshot still works while Revit runs in Viewer mode.
+- Launch Revit and close the add-in trust prompt and the Viewer warning.
+- Open the channel when Revit starts. No ribbon command has to be switched on.
+- Attach to several running Revit processes at once, including two copies of the same year.
+- Read the model. Parameter and sheet edits stay in a dry run until `dryRun` is false. `set_read_only` blocks writes and interface actions that change a control.
 
 Tool names and arguments are in the [reference](docs/reference.md).
 
