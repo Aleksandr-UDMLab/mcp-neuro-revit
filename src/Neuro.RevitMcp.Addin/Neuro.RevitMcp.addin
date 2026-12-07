@@ -7,6 +7,6 @@
     <ClientId>7B1E4C2A-9F63-4D58-A1E0-6C5B8D3F12A4</ClientId>
     <FullClassName>Neuro.RevitMcp.RevitMcpApplication</FullClassName>
     <VendorId>NEURO</VendorId>
-    <VendorDescription>Local MCP channel for Revit checks</VendorDescription>
+    <VendorDescription>Model Context Protocol add-in for Autodesk Revit</VendorDescription>
   </AddIn>
 </RevitAddIns>
