@@ -19,6 +19,8 @@ flowchart LR
 
 - Drive a plugin WPF window: find a control, click, type, and read its state.
 - Take a screenshot of a plugin window, a control, or the Revit window.
+- Start with Revit. No command inside Revit has to be switched on.
+- Work with several open Revit processes at once, including two copies of the same year.
 - Read the active view, the selection, warnings, and element data.
 - Write parameters, create sheets, delete elements, and run C# in the open document.
 

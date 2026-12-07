@@ -34,7 +34,11 @@
 The method body returns a value.
 The add-in opens no transaction around that code.
 Element coordinates in tool results are millimeters.
+The add-in opens its channel in `OnStartup`.
+A separate command inside Revit is not required.
 A call names `revitYear` or `processId` when more than one Revit process has an open channel.
+Two copies of the same year stay distinct by process id.
+`launch_revit` accepts `forceNewInstance` when that year is already running.
 
 `set_read_only` with `enabled` true rejects model writes and interface actions that change a control.
 Reads, screenshots, and scrolling remain available.
