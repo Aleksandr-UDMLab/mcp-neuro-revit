@@ -8,6 +8,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Neuro.RevitMcp.Server</RootNamespace>
     <AssemblyName>Neuro.RevitMcp.Server</AssemblyName>
+    <Version>1.0.0</Version>
+    <Authors>Aleksandr Kazantsev, UDM-Lab</Authors>
+    <Company>UDM-Lab</Company>
+    <Description>Model Context Protocol server for Autodesk Revit.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Aleksandr-UDMLab/mcp-neuro-revit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Aleksandr-UDMLab/mcp-neuro-revit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>

@@ -40,10 +40,55 @@ sequenceDiagram
 
 ## Requirements
 
-- Windows x64.
-- The .NET SDK declared in `global.json`. The pin is SDK 10.0.100, with roll-forward to a later major version.
-- Autodesk Revit 2020 through 2027 for the add-in year under build.
-- An MCP client that launches a server on standard input and output.
+A release install requires Windows x64 and Autodesk Revit 2020 through 2027.
+A build from source requires the .NET SDK declared in `global.json`.
+The pin is SDK 10.0.100, with roll-forward to a later major version.
+An MCP client launches the server on standard input and output.
+
+## Install
+
+The latest release attaches `Neuro.RevitMcp-win-x64.zip`.
+The archive contains `server`, `Addins\<year>` for Revit 2020 through 2027, and `install.ps1`.
+The release install does not require the .NET SDK.
+
+Close every running Revit.
+Download the archive from the [latest release](https://github.com/Aleksandr-UDMLab/mcp-neuro-revit/releases/latest) and expand it.
+Run `install.ps1` from the expanded `Neuro.RevitMcp` folder.
+
+```powershell
+$dest = Join-Path $env:TEMP 'Neuro.RevitMcp-install'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+$zip = Join-Path $dest 'Neuro.RevitMcp-win-x64.zip'
+Invoke-WebRequest -Uri 'https://github.com/Aleksandr-UDMLab/mcp-neuro-revit/releases/latest/download/Neuro.RevitMcp-win-x64.zip' -OutFile $zip
+Expand-Archive -Force -Path $zip -DestinationPath $dest
+Set-Location (Join-Path $dest 'Neuro.RevitMcp')
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterCursor
+```
+
+The same commands are the procedure an automated agent runs.
+`install.ps1` copies `Addins\<year>` into `%AppData%\Autodesk\Revit\Addins\<year>` for each year that has both a payload and `C:\Program Files\Autodesk\Revit <year>\Revit.exe`.
+`-Years 2024` installs that year from the archive and skips the Revit.exe check.
+The script copies `server` to `%LocalAppData%\Neuro\RevitMcp\server`.
+The script writes the server command to `%LocalAppData%\Neuro\RevitMcp\mcp.json`.
+`-RegisterCursor` adds the `neuro-revit` entry to `%USERPROFILE%\.cursor\mcp.json` and keeps every other server entry in that file.
+The server command is `%LocalAppData%\Neuro\RevitMcp\server\Neuro.RevitMcp.Server.exe`.
+
+```json
+{
+  "mcpServers": {
+    "neuro-revit": {
+      "command": "C:\\Users\\Example\\AppData\\Local\\Neuro\\RevitMcp\\server\\Neuro.RevitMcp.Server.exe"
+    }
+  }
+}
+```
+
+Start Revit.
+The add-in has no ribbon button.
+Revit shows a security prompt the first time it loads this unsigned add-in.
+Confirm the load.
+Restart the MCP client after `mcp.json` changes.
+`get_bridge_info` returns the add-in version and the Revit year when the channel is open.
 
 ## Repository
 
@@ -53,6 +98,7 @@ sequenceDiagram
 | `src/Neuro.RevitMcp.Addin` | Revit add-in. One build configuration per Revit year. |
 | `src/Neuro.RevitMcp.Wire` | Shared message types for the server and the add-in. |
 | `tests/Neuro.RevitMcp.Tests` | Tests for the shared library. |
+| `install/install.ps1` | Installs a release archive and can register the Cursor MCP entry. |
 
 `Neuro.RevitMcp.slnx` maps `Debug` and `Release` to Revit 2024.
 `Debug.R20` through `Debug.R27`, and `Release.R20` through `Release.R27`, build the matching Revit year.
@@ -70,38 +116,8 @@ dotnet test Neuro.RevitMcp.slnx -c Release
 `Release.R25` builds the add-in for Revit 2025.
 The test project runs under `Debug` and `Release`.
 
-## Add-in installation
-
-A build with `DeployAddin` enabled copies the add-in into `%AppData%\Autodesk\Revit\Addins\<year>`.
-The project sets `DeployAddin` to true.
-Revit loads the add-in on the next start of that year.
-The add-in has no ribbon button.
-Revit shows a security prompt the first time it loads this unsigned add-in.
-The channel is ready when `get_bridge_info` returns the add-in version and the Revit year.
-
-## MCP client
-
-The client starts `dotnet` with the server project.
-The project path is absolute on the machine that runs the client.
-
-```json
-{
-  "mcpServers": {
-    "neuro-revit": {
-      "command": "dotnet",
-      "args": [
-        "run",
-        "--project",
-        "C:\\source\\mcp-neuro-revit\\src\\Neuro.RevitMcp.Server\\Neuro.RevitMcp.Server.csproj",
-        "--configuration",
-        "Release"
-      ]
-    }
-  }
-}
-```
-
-In Cursor, this entry belongs in the user MCP configuration or in `.cursor/mcp.json` of a workspace.
+`DeployAddin` is enabled.
+A source build copies the add-in into `%AppData%\Autodesk\Revit\Addins\<year>`.
 
 ## Tools
 
