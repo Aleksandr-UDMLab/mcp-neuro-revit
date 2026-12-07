@@ -4,7 +4,9 @@ param(
     [switch]$RegisterCursor,
     [string]$ServerDir,
     [string]$AddinsRoot,
-    [string]$CursorConfig
+    [string]$CursorConfig,
+    [ValidateSet('Full', 'Viewer')]
+    [string]$LaunchMode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +56,56 @@ else {
     }
 }
 
+$settingsDir = Split-Path -Parent $ServerDir
+$fragmentPath = Join-Path $settingsDir 'mcp.json'
+$launchPath = Join-Path $settingsDir 'launch.json'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$viewer = $false
+$launchChoice = 'kept'
+
+if ($PSBoundParameters.ContainsKey('LaunchMode')) {
+    $viewer = $LaunchMode -eq 'Viewer'
+    $launchChoice = 'set'
+}
+elseif (Test-Path -LiteralPath $launchPath) {
+    $launchChoice = 'kept'
+}
+else {
+    $interactive = $false
+    try {
+        $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+    }
+    catch {
+        $interactive = $false
+    }
+
+    if (-not $interactive) {
+        throw 'Pass -LaunchMode Full or -LaunchMode Viewer. The script asks for this once and saves the answer.'
+    }
+
+    while ($true) {
+        $answer = Read-Host 'This is asked once. Full Revit needs a license. Viewer does not. Enter Full or Viewer [Full]'
+        if ([string]::IsNullOrWhiteSpace($answer)) {
+            $answer = 'Full'
+        }
+
+        $normalized = $answer.Trim().ToLowerInvariant()
+        if ($normalized -eq 'full' -or $normalized -eq 'viewer') {
+            $viewer = $normalized -eq 'viewer'
+            $launchChoice = 'set'
+            break
+        }
+
+        Write-Output 'Enter Full or Viewer.'
+    }
+}
+
+if ($launchChoice -eq 'set') {
+    New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+    $launchFile = [ordered]@{ viewer = [bool]$viewer }
+    [System.IO.File]::WriteAllText($launchPath, (($launchFile | ConvertTo-Json) + [Environment]::NewLine), $utf8)
+}
+
 New-Item -ItemType Directory -Force -Path $ServerDir | Out-Null
 Copy-Item -Path (Join-Path $serverSource '*') -Destination $ServerDir -Recurse -Force
 $exe = Join-Path $ServerDir $exeName
@@ -71,7 +123,6 @@ foreach ($year in $selected) {
     $installed += $year
 }
 
-$fragmentPath = Join-Path (Split-Path -Parent $ServerDir) 'mcp.json'
 $fragment = [ordered]@{
     mcpServers = [ordered]@{
         'neuro-revit' = [ordered]@{
@@ -79,7 +130,6 @@ $fragment = [ordered]@{
         }
     }
 }
-$utf8 = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText($fragmentPath, (($fragment | ConvertTo-Json -Depth 6) + [Environment]::NewLine), $utf8)
 
 if ($RegisterCursor) {
@@ -123,4 +173,14 @@ Write-Output "Server: $exe"
 Write-Output "MCP entry: $fragmentPath"
 if ($RegisterCursor) {
     Write-Output "Cursor config: $CursorConfig"
+}
+
+if ($launchChoice -eq 'kept') {
+    Write-Output "Launch mode unchanged: $launchPath"
+}
+elseif ($viewer) {
+    Write-Output "Launch mode: Viewer ($launchPath)"
+}
+else {
+    Write-Output "Launch mode: Full ($launchPath)"
 }

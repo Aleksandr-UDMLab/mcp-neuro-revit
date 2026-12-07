@@ -12,13 +12,13 @@ internal static class StartupDialogCloser
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(120);
 
-    public static void Begin(int processId, TimeSpan? timeout = null)
+    public static void Begin(int processId, TimeSpan? timeout = null, bool closeViewerWarning = true)
     {
         _ = Task.Run(async () =>
         {
             try
             {
-                await CloseKnownDialogsAsync(processId, timeout ?? DefaultTimeout).ConfigureAwait(false);
+                await CloseKnownDialogsAsync(processId, timeout ?? DefaultTimeout, closeViewerWarning).ConfigureAwait(false);
             }
             catch
             {
@@ -27,7 +27,10 @@ internal static class StartupDialogCloser
         });
     }
 
-    public static async Task<StartupDialogCloseResult> CloseKnownDialogsAsync(int processId, TimeSpan timeout)
+    public static async Task<StartupDialogCloseResult> CloseKnownDialogsAsync(
+        int processId,
+        TimeSpan timeout,
+        bool closeViewerWarning = true)
     {
         var result = new StartupDialogCloseResult();
         var deadline = DateTime.UtcNow + timeout;
@@ -73,8 +76,13 @@ internal static class StartupDialogCloser
                     continue;
                 }
 
+                if (LooksLikeMissingLicenseDialog(snapshot))
+                {
+                    continue;
+                }
+
                 var closeButton = snapshot.Controls.FirstOrDefault(control => IsCloseButton(control.Text));
-                if (closeButton.Handle != IntPtr.Zero && LooksLikeViewerDialog(snapshot))
+                if (closeViewerWarning && closeButton.Handle != IntPtr.Zero && LooksLikeViewerDialog(snapshot))
                 {
                     if (clicked.Add(closeButton.Handle.ToInt64()))
                     {
@@ -137,6 +145,19 @@ internal static class StartupDialogCloser
                 text.Contains("security", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("add-in", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("надстрой", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeMissingLicenseDialog(WindowSnapshot snapshot)
+    {
+        var text = snapshot.AllText;
+        return text.Contains("лицензия не", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("не удалось получить лицензию", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("запустить в режиме просмотра", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("license not", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("unable to obtain a license", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("checkout failed", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("start in viewer", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("launch in viewer", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool LooksLikeViewerDialog(WindowSnapshot snapshot)

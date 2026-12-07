@@ -9,9 +9,15 @@ namespace Neuro.RevitMcp.Server;
 public static class RevitLauncher
 {
     /// <summary>
-    /// Запускает Revit выбранного года. При forceNewInstance разрешает отдельную копию рядом с уже запущенной.
+    /// Запускает Revit выбранного года. По умолчанию это полный Revit. viewer запускает режим просмотра.
+    /// При forceNewInstance разрешает отдельную копию рядом с уже запущенной.
     /// </summary>
-    public static string Launch(int year, string? modelPath, bool forceNewInstance = false, bool autoCloseStartupDialogs = true)
+    public static string Launch(
+        int year,
+        string? modelPath,
+        bool forceNewInstance = false,
+        bool autoCloseStartupDialogs = true,
+        bool viewer = false)
     {
         if (year < 2020 || year > 2027)
         {
@@ -38,7 +44,7 @@ public static class RevitLauncher
             return "Не найден " + executable + ".";
         }
 
-        var arguments = "/viewer /language RUS";
+        var arguments = viewer ? "/viewer /language RUS" : "/language RUS";
         if (!string.IsNullOrWhiteSpace(modelPath))
         {
             if (!File.Exists(modelPath))
@@ -62,10 +68,11 @@ public static class RevitLauncher
 
         if (autoCloseStartupDialogs)
         {
-            StartupDialogCloser.Begin(process.Id);
+            StartupDialogCloser.Begin(process.Id, closeViewerWarning: viewer);
         }
 
-        return "Запущен Revit " + year + ", процесс " + process.Id + ". Автозакрытие стартовых диалогов включено. Проверяй list_revit_instances.";
+        var mode = viewer ? "Revit Viewer" : "полный Revit";
+        return "Запущен " + mode + " " + year + ", процесс " + process.Id + ". Режим взят из сохранённой настройки. Проверяй list_revit_instances.";
     }
 
     private static bool YearIsRunning(int year)

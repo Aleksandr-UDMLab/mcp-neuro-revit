@@ -100,14 +100,41 @@ public sealed class RevitTools
     /// Запускает Revit выбранного года, открывает modelPath и фоново дожимает стартовые диалоги.
     /// </summary>
     [McpServerTool(Name = "launch_revit")]
-    [Description("Запускает Revit 2020–2027 в режиме просмотрщика (/viewer), открывает modelPath и фоново закрывает диалоги доверия/Viewer. forceNewInstance разрешает отдельную копию рядом с уже запущенной.")]
+    [Description("Запускает Revit 2020–2027 в режиме, сохранённом при установке, и открывает modelPath. Не спрашивает режим заново. Смена режима — set_revit_launch_mode. Окно лицензии само не закрывает. forceNewInstance разрешает отдельную копию рядом с уже запущенной.")]
     public string LaunchRevit(
         [Description("Год Revit: 2020–2027.")] int year,
         [Description("Полный путь к rvt. Пусто — без файла.")] string? modelPath = null,
         [Description("true — запустить отдельную копию, даже если Revit этого года уже запущен.")] bool forceNewInstance = false,
-        [Description("true — фоново нажимать 'Всегда загружать' и закрывать предупреждение Viewer.")] bool autoCloseStartupDialogs = true)
+        [Description("true — фоново нажимать 'Всегда загружать'. Предупреждение Viewer закрывается только если сохранён режим Viewer.")] bool autoCloseStartupDialogs = true)
     {
-        return RevitLauncher.Launch(year, modelPath, forceNewInstance, autoCloseStartupDialogs);
+        return RevitLauncher.Launch(year, modelPath, forceNewInstance, autoCloseStartupDialogs, LaunchModeStore.ReadViewer());
+    }
+
+    /// <summary>
+    /// Возвращает режим, который launch_revit использует для следующего старта.
+    /// </summary>
+    [McpServerTool(Name = "get_revit_launch_mode")]
+    [Description("Сохранённый режим запуска Revit. viewer true — режим просмотра, false — полный Revit. Выбор делается один раз при установке.")]
+    public string GetRevitLaunchMode()
+    {
+        return JsonSerializer.Serialize(new
+        {
+            viewer = LaunchModeStore.ReadViewer()
+        });
+    }
+
+    /// <summary>
+    /// Меняет сохранённый режим следующих запусков Revit.
+    /// </summary>
+    [McpServerTool(Name = "set_revit_launch_mode")]
+    [Description("Меняет сохранённый режим следующих launch_revit. viewer true — режим просмотра, false — полный Revit. Уже открытый Revit не перезапускает и заново не спрашивает.")]
+    public string SetRevitLaunchMode(
+        [Description("true — Viewer, false — полный Revit.")] bool viewer)
+    {
+        LaunchModeStore.Write(viewer);
+        return viewer
+            ? "Следующий launch_revit запустит Revit Viewer."
+            : "Следующий launch_revit запустит полный Revit.";
     }
 
     /// <summary>

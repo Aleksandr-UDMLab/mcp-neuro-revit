@@ -7,7 +7,9 @@
 | Tool | Behavior |
 | --- | --- |
 | `list_revit_instances` | Lists Revit processes that have an open channel. |
-| `launch_revit` | Starts Revit 2020–2027 with `/viewer` and `/language RUS`, and can open a model file. |
+| `launch_revit` | Starts Revit 2020–2027 in the saved mode and can open a model file. |
+| `get_revit_launch_mode` | Returns the saved launch mode. |
+| `set_revit_launch_mode` | Saves full Revit or Viewer for later launches. |
 | `finish_revit_startup` | Closes the add-in trust prompt and the Viewer warning on a running Revit. |
 | `set_read_only` | Enables or disables writes for the selected Revit process. |
 | `get_bridge_info` | Returns the add-in version, the Revit year, Viewer mode, and the channel capabilities. |
@@ -39,6 +41,11 @@ A separate command inside Revit is not required.
 A call names `revitYear` or `processId` when more than one Revit process has an open channel.
 Two copies of the same year stay distinct by process id.
 `launch_revit` accepts `forceNewInstance` when that year is already running.
+`launch_revit` uses the mode in `%LocalAppData%\Neuro\RevitMcp\launch.json`.
+Installation asks for that mode once.
+`set_revit_launch_mode` replaces the saved mode.
+`viewer` true in that file starts Viewer mode.
+A license window is left for the person.
 
 `set_read_only` with `enabled` true rejects model writes and interface actions that change a control.
 Reads, screenshots, and scrolling remain available.
@@ -79,6 +86,7 @@ The .NET SDK pin is in `global.json`.
 
 | Path | Contents |
 | --- | --- |
+| `%LocalAppData%\Neuro\RevitMcp\launch.json` | Saved launch mode. `viewer` true starts Viewer. |
 | `%LocalAppData%\Neuro\RevitMcp\server` | Installed MCP server. |
 | `%LocalAppData%\Neuro\RevitMcp\instances` | One JSON file per live Revit process: process id, year, and port. |
 | `%LocalAppData%\Neuro\RevitMcp\logs\addin.log` | Add-in log. |

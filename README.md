@@ -19,7 +19,7 @@ flowchart LR
 
 - Drive a plugin WPF window inside the Revit process: find a control, click, type, toggle, and wait until it appears.
 - Take a pixel screenshot of that window, one control, or the Revit window. The screenshot still works while Revit runs in Viewer mode.
-- Launch Revit and close the add-in trust prompt and the Viewer warning.
+- Launch Revit in the mode saved at installation and close the add-in trust prompt.
 - Open the channel when Revit starts. No ribbon command has to be switched on.
 - Attach to several running Revit processes at once, including two copies of the same year.
 - Read the model. Parameter and sheet edits stay in a dry run until `dryRun` is false. `set_read_only` blocks writes and interface actions that change a control.
@@ -41,6 +41,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterCursor
 ```
 
 The script copies the add-in into each installed Revit and adds `neuro-revit` to Cursor.
+In a console it asks once: full Revit or Viewer. The answer is saved.
+Pass `-LaunchMode Full` or `-LaunchMode Viewer` to set that answer without a prompt.
+`set_revit_launch_mode` changes the saved mode later.
 
 5. Start Revit and allow the unsigned add-in.
 6. Restart Cursor.
