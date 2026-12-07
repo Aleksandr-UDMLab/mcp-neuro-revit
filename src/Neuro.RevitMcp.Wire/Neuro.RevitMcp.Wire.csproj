@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Neuro.RevitMcp.Wire</RootNamespace>
+    <AssemblyName>Neuro.RevitMcp.Wire</AssemblyName>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Neuro Revit MCP</Name>
+    <Assembly>Neuro.RevitMcp\Neuro.RevitMcp.dll</Assembly>
+    <AddInId>7B1E4C2A-9F63-4D58-A1E0-6C5B8D3F12A4</AddInId>
+    <ClientId>7B1E4C2A-9F63-4D58-A1E0-6C5B8D3F12A4</ClientId>
+    <FullClassName>Neuro.RevitMcp.RevitMcpApplication</FullClassName>
+    <VendorId>NEURO</VendorId>
+    <VendorDescription>Local MCP channel for Revit checks</VendorDescription>
+  </AddIn>
+</RevitAddIns>
