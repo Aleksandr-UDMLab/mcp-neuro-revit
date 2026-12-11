@@ -22,12 +22,6 @@ namespace Neuro.RevitMcp
 
         public string ExecuteLine(string line, TimeSpan timeout)
         {
-            string directResponse;
-            if (ToolDispatcher.TryRunWithoutRevitContext(line, out directResponse))
-            {
-                return directResponse;
-            }
-
             var pending = new Pending(line);
             _pending.Enqueue(pending);
             var raised = _event.Raise();

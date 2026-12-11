@@ -55,6 +55,38 @@ namespace Neuro.RevitMcp
             return body;
         }
 
+        public static JsonValue Map(JsonValue arguments)
+        {
+            var root = ResolveMapRoot(arguments);
+            var maxDepth = Math.Max(1, Math.Min(arguments.GetInt32("maxDepth") ?? 7, 12));
+            var maxNodes = Math.Max(1, Math.Min(arguments.GetInt32("maxNodes") ?? 300, 3000));
+            var maxItems = Math.Max(1, Math.Min(arguments.GetInt32("maxItems") ?? 100, 1000));
+            var skip = Math.Max(0, arguments.GetInt32("skip") ?? 0);
+            var interactiveOnly = arguments.GetBoolean("interactiveOnly") != false;
+            var includeText = arguments.GetBoolean("includeText") == true;
+            var compact = arguments.GetBoolean("compact") != false;
+            var controlTypeFilter = ParseControlTypeFilter(arguments.GetString("controlTypes"));
+            var rows = new List<JsonValue>();
+            var budget = new Budget(maxNodes);
+            CollectMapRows(root, rows, budget, 0, maxDepth, interactiveOnly, includeText, controlTypeFilter, string.Empty);
+
+            // [ai-assisted begin] Пагинация: LLM читает карту порциями, полный список в один ответ не помещается
+            var selected = rows.Skip(skip).Take(maxItems).ToList();
+            var items = JsonValue.Array();
+            foreach (var row in selected)
+            {
+                items.Add(compact ? CompactMapRow(row) : row);
+            }
+
+            var body = JsonValue.Object();
+            body.Set("count", JsonValue.FromNumber(selected.Count));
+            body.Set("totalCount", JsonValue.FromNumber(rows.Count));
+            body.Set("truncated", JsonValue.FromBoolean(budget.Exhausted || skip + selected.Count < rows.Count));
+            body.Set("items", items);
+            return body;
+            // [ai-assisted end]
+        }
+
         public static JsonValue Find(JsonValue arguments)
         {
             var element = FindBySelector(arguments);
@@ -76,6 +108,20 @@ namespace Neuro.RevitMcp
             {
                 ((InvokePattern)pattern).Invoke();
                 return ActionResult(element, "invoke");
+            }
+
+            // [ai-assisted] Радиокнопки, пункты списков и вкладки не имеют InvokePattern —
+            // без этого fallback уходил в мышь и упирался в перекрытия окон
+            if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern))
+            {
+                ((SelectionItemPattern)pattern).Select();
+                return ActionResult(element, "select");
+            }
+
+            if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
+            {
+                ((TogglePattern)pattern).Toggle();
+                return ActionResult(element, "toggle");
             }
 
             ClickMouse(element);
@@ -118,11 +164,30 @@ namespace Neuro.RevitMcp
                 }
             }
 
-            var item = FindSelectableNamedItem(element, itemName);
+            // [ai-assisted begin] Пункты выпадающего списка материализуются не сразу после Expand — ищем с повторами
+            AutomationElement item = null;
+            var attempts = expanded ? 8 : 1;
+            for (var attempt = 0; attempt < attempts; attempt++)
+            {
+                item = FindSelectableNamedItem(element, itemName);
+                if (item is not null)
+                {
+                    break;
+                }
+
+                Thread.Sleep(150);
+            }
+
+            if (item is null)
+            {
+                item = FindSelectableNamedItem(element, itemName);
+            }
+
             if (item is null)
             {
                 throw new InvalidOperationException("Элемент списка '" + itemName + "' не найден.");
             }
+            // [ai-assisted end]
 
             var action = SelectElement(item);
             if (action == "select" && RequiresMouseActivation(element, item))
@@ -266,6 +331,455 @@ namespace Neuro.RevitMcp
             body.Set("width", JsonValue.FromNumber(width));
             body.Set("height", JsonValue.FromNumber(height));
             return body;
+        }
+
+        public static bool BatchRequiresWrite(JsonValue arguments)
+        {
+            var steps = arguments.Get("steps");
+            if (steps?.Items is null)
+            {
+                return false;
+            }
+
+            foreach (var step in steps.Items)
+            {
+                string action;
+                try
+                {
+                    action = NormalizeBatchAction(step.GetString("action"));
+                }
+                catch (InvalidOperationException)
+                {
+                    continue;
+                }
+
+                if (action is "click" or "toggle" or "select" or "setvalue")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static JsonValue RunBatch(JsonValue arguments)
+        {
+            var steps = arguments.Get("steps");
+            if (steps?.Items is null || steps.Items.Count == 0)
+            {
+                throw new InvalidOperationException("Нужен непустой массив steps.");
+            }
+
+            var stopOnError = arguments.GetBoolean("stopOnError") != false;
+            var namedHandles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var results = JsonValue.Array();
+            var batchWatch = Stopwatch.StartNew();
+            var executed = 0;
+            var succeeded = 0;
+            var failed = 0;
+
+            foreach (var step in steps.Items)
+            {
+                var index = executed;
+                var action = step.GetString("action") ?? string.Empty;
+                var stepWatch = Stopwatch.StartNew();
+                JsonValue result = null;
+                string error = null;
+                try
+                {
+                    action = NormalizeBatchAction(action);
+                    SubstituteBatchHandle(step, namedHandles);
+                    result = RunBatchStep(action, step);
+                    succeeded++;
+                    var handle = ExtractElementHandle(result);
+                    if (!string.IsNullOrWhiteSpace(handle))
+                    {
+                        namedHandles["last"] = handle;
+                        var storeAs = step.GetString("storeAs");
+                        if (!string.IsNullOrWhiteSpace(storeAs))
+                        {
+                            namedHandles[storeAs] = handle;
+                        }
+                    }
+                }
+                catch (Exception exception)
+                {
+                    error = exception.Message;
+                    failed++;
+                }
+                finally
+                {
+                    stepWatch.Stop();
+                }
+
+                var row = JsonValue.Object();
+                row.Set("index", JsonValue.FromNumber(index));
+                row.Set("action", JsonValue.String(action));
+                row.Set("ok", JsonValue.FromBoolean(error is null));
+                row.Set("durationMs", JsonValue.FromNumber(stepWatch.Elapsed.TotalMilliseconds));
+                if (error is null)
+                {
+                    row.Set("result", result ?? JsonValue.Object());
+                }
+                else
+                {
+                    row.Set("error", JsonValue.String(error));
+                }
+
+                results.Add(row);
+                executed++;
+                if (error is not null && stopOnError)
+                {
+                    break;
+                }
+            }
+
+            batchWatch.Stop();
+            var body = JsonValue.Object();
+            body.Set("executedSteps", JsonValue.FromNumber(executed));
+            body.Set("succeededSteps", JsonValue.FromNumber(succeeded));
+            body.Set("failedSteps", JsonValue.FromNumber(failed));
+            body.Set("stoppedOnError", JsonValue.FromBoolean(failed > 0 && stopOnError));
+            body.Set("durationMs", JsonValue.FromNumber(batchWatch.Elapsed.TotalMilliseconds));
+            body.Set("results", results);
+            return body;
+        }
+
+        private static JsonValue RunBatchStep(string action, JsonValue step)
+        {
+            switch (action)
+            {
+                case "find":
+                    return Find(step);
+                case "state":
+                    return GetState(step);
+                case "click":
+                    return Click(step);
+                case "toggle":
+                    return Toggle(step);
+                case "select":
+                    return Select(step);
+                case "setvalue":
+                    return SetValue(step);
+                case "scroll":
+                    return Scroll(step);
+                case "bringintoview":
+                    return BringIntoView(step);
+                case "wait":
+                    return WaitInBatch(step);
+                case "delay":
+                    return DelayInBatch(step);
+                case "screenshot":
+                    return Screenshot(step);
+                default:
+                    throw new InvalidOperationException(
+                        "Неизвестное действие ui_batch '" + action + "'. Доступны find, state, click, toggle, select, setValue, scroll, bringIntoView, wait, delay, screenshot.");
+            }
+        }
+
+        private static string NormalizeBatchAction(string action)
+        {
+            if (string.IsNullOrWhiteSpace(action))
+            {
+                throw new InvalidOperationException("У каждого шага ui_batch должно быть поле action.");
+            }
+
+            var normalized = action.Replace("-", string.Empty).Replace("_", string.Empty).Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case "invoke":
+                    return "click";
+                case "set":
+                case "value":
+                    return "setvalue";
+                case "getstate":
+                    return "state";
+                case "waitfor":
+                    return "wait";
+                case "sleep":
+                    return "delay";
+                case "bringview":
+                    return "bringintoview";
+                default:
+                    return normalized;
+            }
+        }
+
+        private static void SubstituteBatchHandle(JsonValue step, Dictionary<string, string> namedHandles)
+        {
+            var handle = step.GetString("handle") ?? step.GetString("elementHandle");
+            if (!string.IsNullOrWhiteSpace(handle) && handle.StartsWith("@", StringComparison.Ordinal))
+            {
+                string named;
+                if (!namedHandles.TryGetValue(handle.Substring(1), out named))
+                {
+                    throw new InvalidOperationException("В ui_batch нет сохранённого handle '" + handle + "'.");
+                }
+
+                step.Set("handle", JsonValue.String(named));
+                return;
+            }
+
+            if (step.GetBoolean("useLastHandle") == true)
+            {
+                if (!namedHandles.TryGetValue("last", out var last))
+                {
+                    throw new InvalidOperationException("useLastHandle=true, но предыдущего handle в ui_batch ещё нет.");
+                }
+
+                step.Set("handle", JsonValue.String(last));
+            }
+        }
+
+        private static string ExtractElementHandle(JsonValue result)
+        {
+            if (result?.Members is null)
+            {
+                return null;
+            }
+
+            var element = result.Get("element");
+            if (element?.Members is not null)
+            {
+                return element.GetString("handle");
+            }
+
+            return result.GetString("handle");
+        }
+
+        private static JsonValue WaitInBatch(JsonValue step)
+        {
+            var timeout = Math.Max(100, Math.Min(step.GetInt32("timeoutMilliseconds") ?? 1000, 10000));
+            var watch = Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < timeout)
+            {
+                var element = FindBySelector(step);
+                if (element is not null)
+                {
+                    var body = JsonValue.Object();
+                    body.Set("found", JsonValue.FromBoolean(true));
+                    body.Set("elapsedMs", JsonValue.FromNumber(watch.Elapsed.TotalMilliseconds));
+                    body.Set("element", Describe(element, includeChildren: false, depth: 0, maxDepth: 0, budget: new Budget(100)));
+                    return body;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            var missing = JsonValue.Object();
+            missing.Set("found", JsonValue.FromBoolean(false));
+            missing.Set("elapsedMs", JsonValue.FromNumber(watch.Elapsed.TotalMilliseconds));
+            return missing;
+        }
+
+        private static JsonValue DelayInBatch(JsonValue step)
+        {
+            var milliseconds = Math.Max(1, Math.Min(step.GetInt32("milliseconds") ?? step.GetInt32("timeoutMilliseconds") ?? 100, 5000));
+            Thread.Sleep(milliseconds);
+            var body = JsonValue.Object();
+            body.Set("action", JsonValue.String("delay"));
+            body.Set("milliseconds", JsonValue.FromNumber(milliseconds));
+            return body;
+        }
+
+        private static AutomationElement ResolveMapRoot(JsonValue arguments)
+        {
+            if (!string.IsNullOrWhiteSpace(arguments.GetString("handle")) ||
+                !string.IsNullOrWhiteSpace(arguments.GetString("elementHandle")) ||
+                !string.IsNullOrWhiteSpace(arguments.GetString("automationId")) ||
+                !string.IsNullOrWhiteSpace(arguments.GetString("name")) ||
+                !string.IsNullOrWhiteSpace(arguments.GetString("controlType")))
+            {
+                return ResolveElement(arguments);
+            }
+
+            return ResolveWindow(arguments);
+        }
+
+        private static HashSet<string> ParseControlTypeFilter(string controlTypes)
+        {
+            var filter = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(controlTypes))
+            {
+                return filter;
+            }
+
+            foreach (var part in controlTypes.Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var normalized = part.Trim();
+                if (normalized.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!normalized.StartsWith("ControlType.", StringComparison.OrdinalIgnoreCase))
+                {
+                    normalized = "ControlType." + normalized;
+                }
+
+                filter.Add(normalized);
+            }
+
+            return filter;
+        }
+
+        private static void CollectMapRows(
+            AutomationElement element,
+            List<JsonValue> rows,
+            Budget budget,
+            int depth,
+            int maxDepth,
+            bool interactiveOnly,
+            bool includeText,
+            HashSet<string> controlTypeFilter,
+            string parentPath)
+        {
+            if (!budget.Take())
+            {
+                return;
+            }
+
+            var label = MapLabel(element);
+            var path = string.IsNullOrWhiteSpace(parentPath) ? label : parentPath + " / " + label;
+            if (path.Length > 300)
+            {
+                path = path.Substring(path.Length - 300);
+            }
+
+            if (ShouldIncludeMapRow(element, interactiveOnly, includeText, controlTypeFilter))
+            {
+                var row = Describe(element, includeChildren: false, depth: 0, maxDepth: 0, budget: new Budget(100));
+                row.Set("depth", JsonValue.FromNumber(depth));
+                row.Set("path", JsonValue.String(path));
+                rows.Add(row);
+            }
+
+            if (depth >= maxDepth)
+            {
+                return;
+            }
+
+            var walker = TreeWalker.ControlViewWalker;
+            var child = walker.GetFirstChild(element);
+            while (child is not null && !budget.Exhausted)
+            {
+                CollectMapRows(
+                    child,
+                    rows,
+                    budget,
+                    depth + 1,
+                    maxDepth,
+                    interactiveOnly,
+                    includeText,
+                    controlTypeFilter,
+                    path);
+                child = walker.GetNextSibling(child);
+            }
+        }
+
+        private static string MapLabel(AutomationElement element)
+        {
+            var label = SafeString(() => element.Current.Name).Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                label = SafeString(() => element.Current.AutomationId);
+            }
+
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                label = SafeString(() => element.Current.ControlType.ProgrammaticName);
+            }
+
+            return label.Length <= 80 ? label : label.Substring(0, 80);
+        }
+
+        private static JsonValue CompactMapRow(JsonValue row)
+        {
+            var compact = JsonValue.Object();
+            foreach (var name in new[]
+            {
+                "handle", "name", "automationId", "controlType", "value", "toggleState", "expandCollapseState"
+            })
+            {
+                var value = row.GetString(name);
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    compact.Set(name, JsonValue.String(value));
+                }
+            }
+
+            foreach (var name in new[] { "isEnabled", "isOffscreen", "isSelected" })
+            {
+                var value = row.GetBoolean(name);
+                if (value is not null)
+                {
+                    compact.Set(name, JsonValue.FromBoolean(value.Value));
+                }
+            }
+
+            var depth = row.Get("depth");
+            if (depth is not null)
+            {
+                compact.Set("depth", depth);
+            }
+
+            var path = row.GetString("path") ?? string.Empty;
+            if (path.Length > 180)
+            {
+                path = "…" + path.Substring(path.Length - 180);
+            }
+
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                compact.Set("path", JsonValue.String(path));
+            }
+
+            return compact;
+        }
+
+        private static bool ShouldIncludeMapRow(
+            AutomationElement element,
+            bool interactiveOnly,
+            bool includeText,
+            HashSet<string> controlTypeFilter)
+        {
+            var controlType = SafeString(() => element.Current.ControlType.ProgrammaticName);
+            // [ai-assisted] Явный фильтр controlTypes — точный запрос пользователя, остальные эвристики не применяем
+            if (controlTypeFilter.Count > 0)
+            {
+                return controlTypeFilter.Contains(controlType);
+            }
+
+            if (string.Equals(controlType, "ControlType.Text", StringComparison.OrdinalIgnoreCase) &&
+                !includeText &&
+                string.IsNullOrWhiteSpace(SafeString(() => element.Current.AutomationId)))
+            {
+                return false;
+            }
+
+            if (!interactiveOnly)
+            {
+                return true;
+            }
+
+            // [ai-assisted begin] Интерактивность — только реально actionable элементы: automationId сам по себе
+            // контрол кликабельным не делает, а Group/Pane/ScrollBar в карте — шум для LLM
+            object pattern;
+            if (element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) ||
+                element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern) ||
+                element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern) ||
+                element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) ||
+                element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pattern))
+            {
+                return true;
+            }
+
+            return controlType is "ControlType.Button" or "ControlType.CheckBox" or "ControlType.ComboBox" or
+                "ControlType.DataItem" or "ControlType.Edit" or "ControlType.Hyperlink" or "ControlType.List" or
+                "ControlType.ListItem" or "ControlType.MenuItem" or "ControlType.RadioButton" or
+                "ControlType.Slider" or "ControlType.Spinner" or "ControlType.TabItem" or
+                "ControlType.Tree" or "ControlType.TreeItem";
+            // [ai-assisted end]
         }
 
         private static System.Windows.Rect ResolveScreenshotRectangle(JsonValue arguments, out AutomationElement targetElement)
@@ -421,7 +935,17 @@ namespace Neuro.RevitMcp
                     return root;
                 }
 
-                var found = FindDescendant(root, arguments, new Budget(3000));
+                // [ai-assisted] Ручная рекурсия нужна только для подстроки имени без automationId и controlType;
+                // остальные случаи FindFirst/FindAll покрывают полностью и в разы быстрее
+                var fastComplete = !string.IsNullOrWhiteSpace(arguments.GetString("automationId")) ||
+                                   !string.IsNullOrWhiteSpace(arguments.GetString("controlType")) ||
+                                   arguments.GetBoolean("exact") == true;
+                var found = FindFast(root, arguments);
+                if (found is null && !fastComplete)
+                {
+                    found = FindDescendant(root, arguments, new Budget(3000));
+                }
+
                 if (found is not null)
                 {
                     return found;
@@ -430,6 +954,120 @@ namespace Neuro.RevitMcp
 
             return null;
         }
+
+        // [ai-assisted begin] Быстрый поиск через FindFirst/FindAll: один массовый запрос к провайдеру вместо COM-вызова на каждый узел
+        private static AutomationElement FindFast(AutomationElement root, JsonValue selector)
+        {
+            var automationId = selector.GetString("automationId");
+            var name = selector.GetString("name");
+            var controlType = ResolveControlType(selector.GetString("controlType"));
+            var exact = selector.GetBoolean("exact") == true;
+
+            if (!string.IsNullOrWhiteSpace(automationId))
+            {
+                var condition = BuildCondition(automationId, exact ? name : null, controlType);
+                var found = root.FindFirst(TreeScope.Descendants, condition);
+                if (found is not null && (exact || string.IsNullOrWhiteSpace(name) || NameMatches(found, name)))
+                {
+                    return found;
+                }
+
+                return null;
+            }
+
+            if (controlType is not null)
+            {
+                var matches = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, controlType));
+                foreach (AutomationElement candidate in matches)
+                {
+                    if (Matches(candidate, selector))
+                    {
+                        return candidate;
+                    }
+                }
+
+                return null;
+            }
+
+            if (exact && !string.IsNullOrWhiteSpace(name))
+            {
+                return root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+            }
+
+            return null;
+        }
+
+        private static Condition BuildCondition(string automationId, string exactName, ControlType controlType)
+        {
+            var parts = new List<Condition>
+            {
+                new PropertyCondition(AutomationElement.AutomationIdProperty, automationId)
+            };
+            if (!string.IsNullOrWhiteSpace(exactName))
+            {
+                parts.Add(new PropertyCondition(AutomationElement.NameProperty, exactName));
+            }
+
+            if (controlType is not null)
+            {
+                parts.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, controlType));
+            }
+
+            return parts.Count == 1 ? parts[0] : new AndCondition(parts.ToArray());
+        }
+
+        private static bool NameMatches(AutomationElement element, string name)
+        {
+            return SafeString(() => element.Current.Name).IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool HasMatchingTextDescendant(AutomationElement element, string name, bool exact)
+        {
+            var texts = element.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+            foreach (AutomationElement text in texts)
+            {
+                var currentName = SafeString(() => text.Current.Name);
+                if (exact
+                    ? string.Equals(currentName, name, StringComparison.OrdinalIgnoreCase)
+                    : currentName.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static readonly Dictionary<string, ControlType> ControlTypesByName = BuildControlTypeMap();
+
+        private static Dictionary<string, ControlType> BuildControlTypeMap()
+        {
+            var map = new Dictionary<string, ControlType>(StringComparer.OrdinalIgnoreCase);
+            foreach (var field in typeof(ControlType).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            {
+                if (field.GetValue(null) is ControlType type)
+                {
+                    map[field.Name] = type;
+                    map["ControlType." + field.Name] = type;
+                }
+            }
+
+            return map;
+        }
+
+        private static ControlType ResolveControlType(string controlType)
+        {
+            if (string.IsNullOrWhiteSpace(controlType))
+            {
+                return null;
+            }
+
+            ControlType resolved;
+            return ControlTypesByName.TryGetValue(controlType, out resolved) ? resolved : null;
+        }
+        // [ai-assisted end]
 
         private static AutomationElement FindDescendant(AutomationElement root, JsonValue selector, Budget budget)
         {
@@ -471,6 +1109,11 @@ namespace Neuro.RevitMcp
                 var matches = exact
                     ? string.Equals(currentName, name, StringComparison.OrdinalIgnoreCase)
                     : currentName.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!matches && selector.GetBoolean("matchDescendantText") == true)
+                {
+                    matches = HasMatchingTextDescendant(element, name, exact);
+                }
+
                 if (!matches)
                 {
                     return false;
@@ -539,6 +1182,7 @@ namespace Neuro.RevitMcp
         {
             var selector = JsonValue.Object();
             selector.Set("name", JsonValue.String(name));
+            selector.Set("matchDescendantText", JsonValue.FromBoolean(true));
             selector.Set("requiresSelectionItem", JsonValue.FromBoolean(true));
             var candidates = new List<AutomationElement>();
             foreach (var window in TopWindows())
@@ -553,11 +1197,27 @@ namespace Neuro.RevitMcp
 
             CollectDescendants(owner, selector, new Budget(2000), candidates, 80);
             return candidates
-                .OrderByDescending(candidate => SelectionCandidateScore(candidate, name))
+                .OrderByDescending(candidate => SelectionCandidateScore(candidate, name, owner))
                 .FirstOrDefault();
         }
 
-        private static int SelectionCandidateScore(AutomationElement element, string itemName)
+        private static bool IsDescendantOf(AutomationElement element, AutomationElement owner)
+        {
+            var current = TreeWalker.ControlViewWalker.GetParent(element);
+            while (current is not null)
+            {
+                if (current.Equals(owner))
+                {
+                    return true;
+                }
+
+                current = TreeWalker.ControlViewWalker.GetParent(current);
+            }
+
+            return false;
+        }
+
+        private static int SelectionCandidateScore(AutomationElement element, string itemName, AutomationElement owner)
         {
             var score = 0;
             var currentName = SafeString(() => element.Current.Name);
@@ -568,6 +1228,19 @@ namespace Neuro.RevitMcp
             else if (currentName.IndexOf(itemName, StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 score += 25;
+            }
+            else if (HasMatchingTextDescendant(element, itemName, true))
+            {
+                score += 55;
+            }
+            else if (HasMatchingTextDescendant(element, itemName, false))
+            {
+                score += 20;
+            }
+
+            if (IsDescendantOf(element, owner))
+            {
+                score += 80;
             }
 
             if (string.Equals(SafeString(() => element.Current.ControlType.ProgrammaticName), "ControlType.ListItem", StringComparison.OrdinalIgnoreCase))
@@ -904,7 +1577,12 @@ namespace Neuro.RevitMcp
                 return;
             }
 
-            ShowWindow(handle, 9);
+            // [ai-assisted] SW_RESTORE снимает максимизацию окна, поэтому вызываем его только для свёрнутого окна
+            if (IsIconic(handle))
+            {
+                ShowWindow(handle, 9);
+            }
+
             SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
             BringWindowToTop(handle);
             SetForegroundWindow(handle);
@@ -993,6 +1671,9 @@ namespace Neuro.RevitMcp
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr handle, int command);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr handle);
 
         [DllImport("user32.dll")]
         private static extern bool BringWindowToTop(IntPtr handle);

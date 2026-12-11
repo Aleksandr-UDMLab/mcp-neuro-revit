@@ -43,9 +43,10 @@ namespace Neuro.RevitMcp
             }
         }
 
-        public static bool TryRunWithoutRevitContext(string line, out string response)
+        // [ai-assisted begin] Точка входа для UiAutomationRunner: те же ui_* команды,
+        // но без контекста Revit — application/document для них не нужны
+        public static string RunUiAutomation(string line)
         {
-            response = null;
             JsonValue request;
             try
             {
@@ -53,70 +54,25 @@ namespace Neuro.RevitMcp
             }
             catch (FormatException exception)
             {
-                response = Replies.Fail(string.Empty, exception.Message);
-                return true;
+                return Replies.Fail(string.Empty, exception.Message);
             }
 
             var id = request.GetString("id") ?? string.Empty;
             var tool = request.GetString("tool");
-            if (!IsUiAutomationTool(tool))
-            {
-                return false;
-            }
-
+            var arguments = request.Get("arguments") ?? JsonValue.Object();
             try
             {
-                var result = DispatchUiAutomation(tool, request.Get("arguments") ?? JsonValue.Object());
-                response = Replies.Ok(id, result, Replies.EmptyChanges());
+                var result = Dispatch(null, null, tool, arguments);
+                return Replies.Ok(id, result, Replies.EmptyChanges());
             }
             catch (Exception exception)
             {
                 FileLog.Write(tool + " " + exception);
-                response = Replies.Fail(id, exception.Message);
-            }
-
-            return true;
-        }
-
-        private static bool IsUiAutomationTool(string tool)
-        {
-            return tool is "ui_list_windows" or "ui_get_tree" or "ui_get_state" or "ui_find" or "ui_click" or "ui_toggle" or "ui_select" or "ui_set_value" or "ui_scroll" or "ui_bring_into_view" or "ui_screenshot";
-        }
-
-        private static JsonValue DispatchUiAutomation(string tool, JsonValue arguments)
-        {
-            switch (tool)
-            {
-                case "ui_list_windows":
-                    return UiAutomationTools.ListWindows();
-                case "ui_get_tree":
-                    return UiAutomationTools.GetTree(arguments);
-                case "ui_get_state":
-                    return UiAutomationTools.GetState(arguments);
-                case "ui_find":
-                    return UiAutomationTools.Find(arguments);
-                case "ui_click":
-                    WriteTools.EnsureWritable();
-                    return UiAutomationTools.Click(arguments);
-                case "ui_toggle":
-                    WriteTools.EnsureWritable();
-                    return UiAutomationTools.Toggle(arguments);
-                case "ui_select":
-                    WriteTools.EnsureWritable();
-                    return UiAutomationTools.Select(arguments);
-                case "ui_set_value":
-                    WriteTools.EnsureWritable();
-                    return UiAutomationTools.SetValue(arguments);
-                case "ui_scroll":
-                    return UiAutomationTools.Scroll(arguments);
-                case "ui_bring_into_view":
-                    return UiAutomationTools.BringIntoView(arguments);
-                case "ui_screenshot":
-                    return UiAutomationTools.Screenshot(arguments);
-                default:
-                    throw new InvalidOperationException("Неизвестная команда " + tool + ".");
+                return Replies.Fail(id, exception.Message);
             }
         }
+
+        // [ai-assisted end]
 
         private static JsonValue Dispatch(UIApplication application, Document document, string tool, JsonValue arguments)
         {
@@ -150,8 +106,17 @@ namespace Neuro.RevitMcp
                     return UiAutomationTools.GetTree(arguments);
                 case "ui_get_state":
                     return UiAutomationTools.GetState(arguments);
+                case "ui_map":
+                    return UiAutomationTools.Map(arguments);
                 case "ui_find":
                     return UiAutomationTools.Find(arguments);
+                case "ui_batch":
+                    if (UiAutomationTools.BatchRequiresWrite(arguments))
+                    {
+                        WriteTools.EnsureWritable();
+                    }
+
+                    return UiAutomationTools.RunBatch(arguments);
                 case "ui_click":
                     WriteTools.EnsureWritable();
                     return UiAutomationTools.Click(arguments);

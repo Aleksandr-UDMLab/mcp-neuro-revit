@@ -70,9 +70,21 @@ namespace Neuro.RevitMcp
         {
             EnsureWritable();
             var code = arguments.GetString("code");
+            var codeFilePath = arguments.GetString("codeFilePath");
+            // [ai-assisted] Длинный код удобнее передавать файлом — не ломается экранирование JSON
+            if (!string.IsNullOrWhiteSpace(codeFilePath))
+            {
+                if (!System.IO.File.Exists(codeFilePath))
+                {
+                    throw new InvalidOperationException("Файл с кодом не найден: " + codeFilePath);
+                }
+
+                code = System.IO.File.ReadAllText(codeFilePath);
+            }
+
             if (string.IsNullOrWhiteSpace(code))
             {
-                throw new InvalidOperationException("Нужен текст code.");
+                throw new InvalidOperationException("Нужен текст code или codeFilePath.");
             }
 
             return CodeRunner.Run(application, document, code);

@@ -81,6 +81,19 @@ internal static class StartupDialogCloser
                     continue;
                 }
 
+                // [ai-assisted] Диалог ненайденных связей: «Игнорировать и продолжить открытие проекта»
+                var ignoreButton = snapshot.Controls.FirstOrDefault(control => IsIgnoreAndContinueButton(control.Text));
+                if (ignoreButton.Handle != IntPtr.Zero && LooksLikeUnresolvedLinksDialog(snapshot))
+                {
+                    if (clicked.Add(ignoreButton.Handle.ToInt64()))
+                    {
+                        ClickButton(ignoreButton.Handle);
+                        result.UnresolvedLinksClicks++;
+                    }
+
+                    continue;
+                }
+
                 var closeButton = snapshot.Controls.FirstOrDefault(control => IsCloseButton(control.Text));
                 if (closeViewerWarning && closeButton.Handle != IntPtr.Zero && LooksLikeViewerDialog(snapshot))
                 {
@@ -158,6 +171,24 @@ internal static class StartupDialogCloser
                text.Contains("checkout failed", StringComparison.OrdinalIgnoreCase) ||
                text.Contains("start in viewer", StringComparison.OrdinalIgnoreCase) ||
                text.Contains("launch in viewer", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // [ai-assisted]
+    private static bool IsIgnoreAndContinueButton(string text)
+    {
+        var normalized = Normalize(text);
+        return normalized.Contains("игнорировать и продолжить", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("ignore and continue", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // [ai-assisted]
+    private static bool LooksLikeUnresolvedLinksDialog(WindowSnapshot snapshot)
+    {
+        var text = snapshot.AllText;
+        return text.Contains("необработанные связи", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("unresolved link", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("не удается найти связанный файл", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("unresolved references", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool LooksLikeViewerDialog(WindowSnapshot snapshot)
@@ -318,6 +349,7 @@ internal static class StartupDialogCloser
     {
         public int AlwaysLoadClicks { get; set; }
         public int ViewerCloseClicks { get; set; }
+        public int UnresolvedLinksClicks { get; set; }
         public bool ChannelReady { get; set; }
         public bool ProcessExited { get; set; }
         public bool TimedOut { get; set; }

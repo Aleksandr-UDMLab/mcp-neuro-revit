@@ -58,17 +58,22 @@ These tools drive WPF windows in the Revit process, including a plugin window, a
 | Tool | Behavior |
 | --- | --- |
 | `ui_list_windows` | Lists top-level windows of the Revit process. |
-| `ui_get_tree` | Returns the UI Automation tree of one window. |
+| `ui_get_tree` | Returns the UI Automation tree of one window. Deep trees are large; prefer `ui_map`. |
+| `ui_map` | Flat compact map of interactive controls of a window or subtree: handle, automationId, state. Paginate with `maxItems`/`skip`, filter with `controlTypes`. Primary reconnaissance tool. |
 | `ui_get_state` | Returns the state of one control. |
 | `ui_find` | Finds a control by automation id, name, or control type. |
 | `ui_wait_for` | Repeats the find until the control appears or the timeout ends. |
-| `ui_click` | Invokes a control. |
+| `ui_batch` | Runs a list of UI steps in one call: find, click, toggle, select, setvalue, state, wait, delay, scroll, bringintoview, screenshot. Steps reference earlier results with `storeAs` and `handle:"@name"`. Stops on the first error unless `stopOnError` false. |
+| `ui_click` | Invokes a control; falls back to SelectionItem for radio buttons and list items, then to Toggle, then to the mouse. |
 | `ui_toggle` | Toggles a check box or a radio button. |
 | `ui_select` | Selects an item in a list or a combo box. |
 | `ui_set_value` | Sets a text value on a control. |
 | `ui_scroll` | Scrolls a control. |
 | `ui_bring_into_view` | Moves a control into the visible area. |
 | `ui_screenshot` | Writes a PNG of a control, the Revit window, the screen, or a rectangle. |
+
+Reads (`ui_find`, `ui_map`, `ui_get_tree`, `ui_get_state`, `ui_list_windows`, `ui_screenshot`) run on the Revit UI thread. Mutating actions and `ui_batch` run on a dedicated UI automation thread: `InvokePattern` called from the Revit UI thread deadlocks, because UI Automation marshals the invoke back onto the same thread. An invoke returns after the control finishes processing, so a slow click (ribbon tab, plugin window open) is normal work, not a hang.
+
 
 ## Build
 

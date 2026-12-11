@@ -19,8 +19,18 @@ public sealed class RevitGateway
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    // [ai-assisted] Последняя копия Revit, с которой команда выполнилась успешно
+    private static int _stickyProcessId;
+
+    /// <summary>
+    /// Процесс Revit, который выбирается по умолчанию, когда год и номер процесса не заданы.
+    /// </summary>
+    public static int StickyProcessId => _stickyProcessId;
+
     /// <summary>
     /// Выполняет команду и возвращает ответ Revit как JSON.
+    /// Любой сбой возвращается как ok:false с диагностикой — исключения наружу не уходят,
+    /// чтобы клиент MCP не показывал пустое "An error occurred invoking".
     /// </summary>
     public async Task<JsonElement> CallAsync(
         string tool,
@@ -29,36 +39,75 @@ public sealed class RevitGateway
         int? processId,
         CancellationToken cancellationToken)
     {
-        var selection = EndpointSelector.Select(RevitCatalog.Alive(), year, processId);
+        var endpoints = RevitCatalog.Alive();
+        if (year is null && processId is null && endpoints.Count > 1 && _stickyProcessId != 0)
+        {
+            var sticky = endpoints.FirstOrDefault(endpoint => endpoint.ProcessId == _stickyProcessId);
+            if (sticky is not null)
+            {
+                processId = sticky.ProcessId;
+            }
+        }
+
+        var selection = EndpointSelector.Select(endpoints, year, processId);
         if (selection.Endpoint is null)
         {
             return Error(selection.Error ?? "Revit не выбран.");
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMinutes(3));
-        using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, selection.Endpoint.Port, timeout.Token);
-        await using var stream = client.GetStream();
-        using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
-        await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true);
-        writer.NewLine = "\n";
-        writer.AutoFlush = true;
-        var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
+        var endpoint = selection.Endpoint;
+        try
         {
-            ["id"] = Guid.NewGuid().ToString("N"),
-            ["tool"] = tool,
-            ["arguments"] = arguments
-        }, JsonOptions);
-        await writer.WriteLineAsync(payload.AsMemory(), timeout.Token);
-        var response = await reader.ReadLineAsync(timeout.Token);
-        if (string.IsNullOrWhiteSpace(response))
-        {
-            return Error("Revit закрыл канал без ответа.");
-        }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, endpoint.Port, timeout.Token);
+            await using var stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true);
+            writer.NewLine = "\n";
+            writer.AutoFlush = true;
+            var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["tool"] = tool,
+                ["arguments"] = arguments
+            }, JsonOptions);
+            await writer.WriteLineAsync(payload.AsMemory(), timeout.Token);
+            var response = await reader.ReadLineAsync(timeout.Token);
+            if (string.IsNullOrWhiteSpace(response))
+            {
+                return Error("Revit закрыл канал без ответа. " + ChannelDiagnostics.Describe(endpoint));
+            }
 
-        using var document = JsonDocument.Parse(SanitizeNonFiniteNumbers(response));
-        return document.RootElement.Clone();
+            using var document = JsonDocument.Parse(SanitizeNonFiniteNumbers(response));
+            if (response.Contains("\"ok\":true"))
+            {
+                _stickyProcessId = endpoint.ProcessId;
+            }
+
+            return document.RootElement.Clone();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Error("Revit не ответил за 3 минуты. " + ChannelDiagnostics.Describe(endpoint));
+        }
+        catch (System.Net.Sockets.SocketException exception)
+        {
+            return Error("Канал Revit недоступен: " + exception.Message + ". " + ChannelDiagnostics.Describe(endpoint));
+        }
+        catch (IOException exception)
+        {
+            return Error("Канал Revit оборвался: " + exception.Message + ". " + ChannelDiagnostics.Describe(endpoint));
+        }
+        catch (JsonException exception)
+        {
+            return Error("Ответ Revit не разобран как JSON: " + exception.Message);
+        }
+        catch (Exception exception)
+        {
+            return Error(tool + " завершился сбоем " + exception.GetType().Name + ": " + exception.Message);
+        }
     }
 
     private static string SanitizeNonFiniteNumbers(string json)

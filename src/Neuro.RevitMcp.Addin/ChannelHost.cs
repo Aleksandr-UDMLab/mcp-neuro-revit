@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using Neuro.RevitMcp.Wire;
 
 namespace Neuro.RevitMcp
 {
@@ -57,6 +58,22 @@ namespace Neuro.RevitMcp
             }
         }
 
+        // [ai-assisted]
+        private static bool IsRoutedToUiThread(string line)
+        {
+            try
+            {
+                var request = JsonValue.Parse(line);
+                var tool = request.GetString("tool") ?? string.Empty;
+                return tool is "ui_click" or "ui_toggle" or "ui_select" or "ui_set_value" or
+                    "ui_scroll" or "ui_bring_into_view" or "ui_batch";
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
         private void Serve(TcpClient client)
         {
             using (client)
@@ -84,7 +101,11 @@ namespace Neuro.RevitMcp
                             return;
                         }
 
-                        var response = _queue.ExecuteLine(line, TimeSpan.FromMinutes(3));
+                        // [ai-assisted] Мутирующие ui_* на выделенный поток: с UI-потока Revit
+                        // InvokePattern дедлокится сам на себя; чтение остаётся на UI-потоке — оно быстрое
+                        var response = IsRoutedToUiThread(line)
+                            ? UiAutomationRunner.ExecuteLine(line, TimeSpan.FromMinutes(3))
+                            : _queue.ExecuteLine(line, TimeSpan.FromMinutes(3));
                         writer.WriteLine(response);
                     }
                 }
