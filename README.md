@@ -18,6 +18,8 @@ flowchart LR
 ## What it can do
 
 - Drive a plugin WPF window inside the Revit process: find a control, click, type, toggle, and wait until it appears.
+- Scout a window in one call with `ui_map` — a flat compact list of interactive controls instead of a huge tree.
+- Run a whole UI scenario in one call with `ui_batch`: find, click, toggle, select, type, and wait as named steps.
 - Take a pixel screenshot of that window, one control, or the Revit window. The screenshot still works while Revit runs in Viewer mode.
 - Launch Revit in the mode saved at installation and close the add-in trust prompt.
 - Open the channel when Revit starts. No ribbon command has to be switched on.
@@ -41,6 +43,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterCursor
 ```
 
 The script copies the add-in into each installed Revit and adds `neuro-revit` to Cursor.
+Use `-RegisterDevin` for Devin (`%AppData%\devin\mcp_config.json`) and `-RegisterCodex` for Codex (`~\.codex\config.toml`).
+`-RegisterAll` registers the server in all three.
+Registration merges into the existing config: other MCP servers stay untouched.
 In a console it asks once: full Revit or Viewer. The answer is saved.
 Pass `-LaunchMode Full` or `-LaunchMode Viewer` to set that answer without a prompt.
 `set_revit_launch_mode` changes the saved mode later.

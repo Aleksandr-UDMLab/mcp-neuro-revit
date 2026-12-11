@@ -2,9 +2,14 @@
 param(
     [int[]]$Years,
     [switch]$RegisterCursor,
+    [switch]$RegisterDevin,
+    [switch]$RegisterCodex,
+    [switch]$RegisterAll,
     [string]$ServerDir,
     [string]$AddinsRoot,
     [string]$CursorConfig,
+    [string]$DevinConfig,
+    [string]$CodexConfig,
     [ValidateSet('Full', 'Viewer')]
     [string]$LaunchMode
 )
@@ -31,6 +36,20 @@ if (-not $AddinsRoot) {
 
 if (-not $CursorConfig) {
     $CursorConfig = Join-Path $env:USERPROFILE '.cursor\mcp.json'
+}
+
+if (-not $DevinConfig) {
+    $DevinConfig = Join-Path $env:APPDATA 'devin\mcp_config.json'
+}
+
+if (-not $CodexConfig) {
+    $CodexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
+}
+
+if ($RegisterAll) {
+    $RegisterCursor = $true
+    $RegisterDevin = $true
+    $RegisterCodex = $true
 }
 
 $defaultAddins = [System.IO.Path]::GetFullPath((Join-Path $env:APPDATA 'Autodesk\Revit\Addins'))
@@ -132,21 +151,26 @@ $fragment = [ordered]@{
 }
 [System.IO.File]::WriteAllText($fragmentPath, (($fragment | ConvertTo-Json -Depth 6) + [Environment]::NewLine), $utf8)
 
-if ($RegisterCursor) {
-    $configDirectory = Split-Path -Parent $CursorConfig
+function Merge-McpJsonConfig {
+    param(
+        [string]$Path,
+        [string]$ExePath
+    )
+
+    $configDirectory = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $configDirectory)) {
         New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
     }
 
     $servers = [ordered]@{}
-    if (Test-Path -LiteralPath $CursorConfig) {
-        $raw = [System.IO.File]::ReadAllText($CursorConfig)
+    if (Test-Path -LiteralPath $Path) {
+        $raw = [System.IO.File]::ReadAllText($Path)
         if (-not [string]::IsNullOrWhiteSpace($raw)) {
             try {
                 $parsed = $raw | ConvertFrom-Json
             }
             catch {
-                throw "Cannot read $CursorConfig. The file is unchanged."
+                throw "Cannot read $Path. The file is unchanged."
             }
 
             if ($parsed.mcpServers) {
@@ -157,9 +181,88 @@ if ($RegisterCursor) {
         }
     }
 
-    $servers['neuro-revit'] = [pscustomobject]@{ command = $exe }
+    $servers['neuro-revit'] = [pscustomobject]@{ command = $ExePath }
     $merged = [pscustomobject]@{ mcpServers = [pscustomobject]$servers }
-    [System.IO.File]::WriteAllText($CursorConfig, (($merged | ConvertTo-Json -Depth 8) + [Environment]::NewLine), $utf8)
+    [System.IO.File]::WriteAllText($Path, (($merged | ConvertTo-Json -Depth 8) + [Environment]::NewLine), $utf8)
+}
+
+function Merge-CodexTomlConfig {
+    param(
+        [string]$Path,
+        [string]$ExePath
+    )
+
+    # [ai-assisted] TOML правим построчно: PowerShell не знает TOML, а секция сервера — один заголовок и одна строка command
+    $configDirectory = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $configDirectory)) {
+        New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+    }
+
+    $header = '[mcp_servers.neuro-revit]'
+    $commandLine = "command = '$ExePath'"
+    $lines = @()
+    if (Test-Path -LiteralPath $Path) {
+        $lines = @([System.IO.File]::ReadAllLines($Path))
+    }
+
+    $headerIndex = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].Trim() -eq $header) {
+            $headerIndex = $i
+            break
+        }
+    }
+
+    if ($headerIndex -lt 0) {
+        $addition = @()
+        if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim().Length -gt 0) {
+            $addition += ''
+        }
+
+        $addition += $header
+        $addition += $commandLine
+        $lines += $addition
+    }
+    else {
+        $sectionEnd = $lines.Count
+        for ($i = $headerIndex + 1; $i -lt $lines.Count; $i++) {
+            if ($lines[$i].TrimStart().StartsWith('[')) {
+                $sectionEnd = $i
+                break
+            }
+        }
+
+        $commandIndex = -1
+        for ($i = $headerIndex + 1; $i -lt $sectionEnd; $i++) {
+            if ($lines[$i] -match '^\s*command\s*=') {
+                $commandIndex = $i
+                break
+            }
+        }
+
+        if ($commandIndex -ge 0) {
+            $lines[$commandIndex] = $commandLine
+        }
+        else {
+            $before = $lines[0..$headerIndex]
+            $after = $lines[($headerIndex + 1)..($lines.Count - 1)]
+            $lines = @($before) + @($commandLine) + @($after)
+        }
+    }
+
+    [System.IO.File]::WriteAllText($Path, (($lines -join [Environment]::NewLine) + [Environment]::NewLine), $utf8)
+}
+
+if ($RegisterCursor) {
+    Merge-McpJsonConfig -Path $CursorConfig -ExePath $exe
+}
+
+if ($RegisterDevin) {
+    Merge-McpJsonConfig -Path $DevinConfig -ExePath $exe
+}
+
+if ($RegisterCodex) {
+    Merge-CodexTomlConfig -Path $CodexConfig -ExePath $exe
 }
 
 if ($installed.Count -eq 0) {
@@ -173,6 +276,14 @@ Write-Output "Server: $exe"
 Write-Output "MCP entry: $fragmentPath"
 if ($RegisterCursor) {
     Write-Output "Cursor config: $CursorConfig"
+}
+
+if ($RegisterDevin) {
+    Write-Output "Devin config: $DevinConfig"
+}
+
+if ($RegisterCodex) {
+    Write-Output "Codex config: $CodexConfig"
 }
 
 if ($launchChoice -eq 'kept') {
