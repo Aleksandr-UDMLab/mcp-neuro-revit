@@ -10,6 +10,7 @@ builder.Logging.AddConsole(options =>
     options.LogToStandardErrorThreshold = LogLevel.Trace;
 });
 builder.Services.AddSingleton<RevitGateway>();
+builder.Services.AddHostedService<SelfUpdateWatchdog>();
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()

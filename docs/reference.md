@@ -87,6 +87,15 @@ dotnet test Neuro.RevitMcp.slnx -c Release
 A source build copies the add-in into `%AppData%\Autodesk\Revit\Addins\<year>`.
 The .NET SDK pin is in `global.json`.
 
+## Server process
+
+The MCP host starts one server process per session and keeps it alive.
+The server watches its own exe on disk: when a deploy replaces the file,
+the process finishes the command in flight and exits within about 30 seconds.
+The host starts a fresh process from the new file on the next call,
+so an update needs no manual restart.
+Servers of v1.2.0 and older do not watch themselves: end them once or restart the host.
+
 ## Files on the machine
 
 | Path | Contents |

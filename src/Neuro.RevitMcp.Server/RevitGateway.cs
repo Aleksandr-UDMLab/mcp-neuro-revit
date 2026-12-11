@@ -39,6 +39,7 @@ public sealed class RevitGateway
         int? processId,
         CancellationToken cancellationToken)
     {
+        using var activity = ServerActivity.Track();
         var endpoints = RevitCatalog.Alive();
         if (year is null && processId is null && endpoints.Count > 1 && _stickyProcessId != 0)
         {
