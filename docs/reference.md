@@ -90,8 +90,10 @@ The .NET SDK pin is in `global.json`.
 ## Server process
 
 The MCP host starts one server process per session and keeps it alive.
-The server watches its own exe on disk: when a deploy replaces the file,
-the process finishes the command in flight and exits within about 30 seconds.
+The server watches its own files on disk (the exe is only an apphost stub that
+never changes between builds, so the real trigger is Neuro.RevitMcp.Server.dll):
+when a deploy replaces them, the process finishes the command in flight
+and exits within about 30 seconds.
 The host starts a fresh process from the new file on the next call,
 so an update needs no manual restart.
 Servers of v1.2.0 and older do not watch themselves: end them once or restart the host.

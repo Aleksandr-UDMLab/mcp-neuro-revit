@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 namespace Neuro.RevitMcp.Server;
 
 /// <summary>
-/// Следит за файлом сервера на диске и выгружает процесс, когда деплой заменил exe.
-/// Хост MCP сам запускает сервер заново при следующем обращении — уже из нового файла,
+/// Следит за файлами сервера на диске и выгружает процесс, когда деплой их заменил.
+/// Хост MCP сам запускает сервер заново при следующем обращении — уже из новых файлов,
 /// поэтому старые процессы не остаются в памяти со старым кодом.
+/// Смотреть только за exe нельзя: для self-contained сборки exe — это апхост-заглушка,
+/// которая между сборками не меняется; весь код живёт в Neuro.RevitMcp.Server.dll.
 /// </summary>
 public sealed class SelfUpdateWatchdog : BackgroundService
 {
@@ -30,21 +32,33 @@ public sealed class SelfUpdateWatchdog : BackgroundService
             return;
         }
 
-        var initialHash = TryHash(path);
+        // Код сервера в Neuro.RevitMcp.Server.dll рядом с exe; exe-апхост между сборками байт-в-байт тот же
+        var dllPath = Path.ChangeExtension(path, ".dll");
+        var watchedPaths = File.Exists(dllPath) ? new[] { path, dllPath } : new[] { path };
+
+        var initialHash = TryHash(watchedPaths);
         if (initialHash is null)
         {
+            _logger.LogWarning("SelfUpdateWatchdog не смог прочитать {Path} на старте и отключился.", path);
             return;
         }
+
+        _logger.LogInformation("SelfUpdateWatchdog следит за {Path}.", string.Join(", ", watchedPaths));
 
         using var timer = new PeriodicTimer(CheckInterval);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                var currentHash = TryHash(path);
-                if (currentHash is null || currentHash.SequenceEqual(initialHash))
+                var currentHash = TryHash(watchedPaths);
+                if (currentHash is null)
                 {
-                    // Файл не изменился или занят перезаписью — проверим на следующем круге
+                    // Файл занят перезаписью — проверим на следующем круге
+                    continue;
+                }
+
+                if (currentHash.SequenceEqual(initialHash))
+                {
                     continue;
                 }
 
@@ -65,13 +79,24 @@ public sealed class SelfUpdateWatchdog : BackgroundService
         }
     }
 
-    private static byte[]? TryHash(string path)
+    private static byte[]? TryHash(string[] paths)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var sha = SHA256.Create();
-            return sha.ComputeHash(stream);
+            foreach (var path in paths)
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var buffer = new byte[81920];
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    sha.TransformBlock(buffer, 0, read, null, 0);
+                }
+            }
+
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            return sha.Hash;
         }
         catch (IOException)
         {
