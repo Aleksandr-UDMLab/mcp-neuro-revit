@@ -36,22 +36,21 @@ The .NET SDK is not required.
 1. Close Revit.
 2. Download [Neuro.RevitMcp-win-x64.zip](https://github.com/Aleksandr-UDMLab/mcp-neuro-revit/releases/latest/download/Neuro.RevitMcp-win-x64.zip).
 3. Expand the zip and open the `Neuro.RevitMcp` folder.
-4. Install the add-in and register the server in Cursor:
+4. Install the add-in and register the server in your MCP host:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterCursor
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -RegisterAll
 ```
 
-The script copies the add-in into each installed Revit and adds `neuro-revit` to Cursor.
-Use `-RegisterDevin` for Devin (`%AppData%\devin\mcp_config.json`) and `-RegisterCodex` for Codex (`~\.codex\config.toml`).
-`-RegisterAll` registers the server in all three.
+The script copies the add-in into each installed Revit and registers `neuro-revit` in the hosts you choose:
+`-RegisterCursor` for Cursor (`~\.cursor\mcp.json`), `-RegisterDevin` for Devin (`%AppData%\devin\mcp_config.json`), `-RegisterCodex` for Codex (`~\.codex\config.toml`), `-RegisterAll` for all three.
 Registration merges into the existing config: other MCP servers stay untouched.
 In a console it asks once: full Revit or Viewer. The answer is saved.
 Pass `-LaunchMode Full` or `-LaunchMode Viewer` to set that answer without a prompt.
 `set_revit_launch_mode` changes the saved mode later.
 
 5. Start Revit and allow the unsigned add-in.
-6. Restart Cursor.
+6. Restart the MCP host you registered.
 7. `get_bridge_info` returns the add-in version and the Revit year when the channel is open.
 
 ## License
