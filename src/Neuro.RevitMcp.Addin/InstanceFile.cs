@@ -23,6 +23,7 @@ namespace Neuro.RevitMcp
             body.Set("processId", JsonValue.FromNumber(processId));
             body.Set("year", JsonValue.FromNumber(year));
             body.Set("port", JsonValue.FromNumber(port));
+            body.Set("token", JsonValue.String(ChannelToken.Value));
             File.WriteAllText(path, body.ToJson());
             return path;
         }

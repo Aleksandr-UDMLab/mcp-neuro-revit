@@ -26,24 +26,30 @@ namespace Neuro.RevitMcp
             var id = request.GetString("id") ?? string.Empty;
             var tool = request.GetString("tool");
             var arguments = request.Get("arguments") ?? JsonValue.Object();
+            OperationJournal.MarkRunning(id);
+            string reply;
             Document document = null;
             try
             {
                 document = application.ActiveUIDocument?.Document;
+                EnsureExpectedDocument(document, arguments);
                 using (var changes = document is null ? null : new ChangeCapture(application, document))
                 {
-                    var result = Dispatch(application, document, tool, arguments);
-                    return Replies.Ok(id, result, changes is null ? Replies.EmptyChanges() : changes.ToJson());
+                    var result = DispatchCommand(application, document, tool, arguments);
+                    reply = Replies.Ok(id, result, changes is null ? Replies.EmptyChanges() : changes.ToJson(), DocumentInfo(document));
                 }
             }
             catch (Exception exception)
             {
                 FileLog.Write(tool + " " + exception);
-                return Replies.Fail(id, exception.Message);
+                reply = Replies.Fail(id, exception.Message);
             }
+
+            OperationJournal.Complete(id, reply);
+            return reply;
         }
 
-        // [ai-assisted begin] Точка входа для UiAutomationRunner: те же ui_* команды,
+        // Точка входа для UiAutomationRunner: те же ui_* команды,
         // но без контекста Revit — application/document для них не нужны
         public static string RunUiAutomation(string line)
         {
@@ -60,21 +66,60 @@ namespace Neuro.RevitMcp
             var id = request.GetString("id") ?? string.Empty;
             var tool = request.GetString("tool");
             var arguments = request.Get("arguments") ?? JsonValue.Object();
+            OperationJournal.MarkRunning(id);
+            string reply;
             try
             {
-                var result = Dispatch(null, null, tool, arguments);
-                return Replies.Ok(id, result, Replies.EmptyChanges());
+                var result = DispatchCommand(null, null, tool, arguments);
+                reply = Replies.Ok(id, result, Replies.EmptyChanges());
             }
             catch (Exception exception)
             {
                 FileLog.Write(tool + " " + exception);
-                return Replies.Fail(id, exception.Message);
+                reply = Replies.Fail(id, exception.Message);
+            }
+
+            OperationJournal.Complete(id, reply);
+            return reply;
+        }
+
+        // [ai-assisted] Проверка привязки к документу: сервер подставляет expectedDocumentHash
+        // в мутирующие команды; пользователь переключил активный документ — запись не должна уйти не туда
+        private static void EnsureExpectedDocument(Document document, JsonValue arguments)
+        {
+            var expected = arguments.GetDouble("expectedDocumentHash");
+            if (expected is null)
+            {
+                return;
+            }
+
+            if (document is null)
+            {
+                throw new InvalidOperationException("В Revit нет открытого проекта, а команда ожидает привязанный документ.");
+            }
+
+            if (document.GetHashCode() != (int)expected.Value)
+            {
+                throw new InvalidOperationException(
+                    "Активный документ сменился: команда привязана к другому документу, запись отклонена. " +
+                    "Сейчас активен '" + document.Title + "'. Если переключение намеренное — вызови reset_document_pin на сервере и повтори.");
             }
         }
 
-        // [ai-assisted end]
+        private static JsonValue DocumentInfo(Document document)
+        {
+            if (document is null)
+            {
+                return null;
+            }
 
-        private static JsonValue Dispatch(UIApplication application, Document document, string tool, JsonValue arguments)
+            var info = JsonValue.Object();
+            info.Set("title", JsonValue.String(document.Title ?? string.Empty));
+            info.Set("hash", JsonValue.FromNumber(document.GetHashCode()));
+            return info;
+        }
+
+        public static JsonValue DispatchCommand(UIApplication application, Document document, string tool, JsonValue arguments)
         {
             switch (tool)
             {
@@ -96,10 +141,18 @@ namespace Neuro.RevitMcp
                     return ReadTools.Warnings(application, arguments);
                 case "export_view_image":
                     return ReadTools.ExportViewImage(application, arguments);
+                case "export_pdf":
+                    return ExportTools.ExportPdf(application, arguments);
+                case "export_dwg":
+                    return ExportTools.ExportDwg(application, arguments);
+                case "batch_export_sheets":
+                    return ExportTools.ExportSheets(application, arguments);
                 case "batch_set_parameters":
                     return BatchTools.SetParameters(application, arguments);
                 case "batch_create_sheets":
                     return BatchTools.CreateSheets(application, arguments);
+                case "batch_execute":
+                    return BatchExecute.Run(application, arguments);
                 case "ui_list_windows":
                     return UiAutomationTools.ListWindows();
                 case "ui_get_tree":

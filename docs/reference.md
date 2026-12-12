@@ -30,6 +30,12 @@
 | `batch_create_sheets` | Checks or creates sheets from a row list or CSV. |
 | `delete_element` | Deletes elements by id in one Revit transaction. |
 | `send_code_to_revit` | Runs a C# method body in the open document. |
+| `batch_execute` | Runs up to 20 mutating commands in one TransactionGroup: one undo step on success, full rollback on error. |
+| `get_operation_status` | Reconciles the final status of a timed-out operation by its operationId. |
+| `reset_document_pin` | Releases the document binding after an intentional document switch. |
+| `export_pdf` | Exports views or sheets to PDF (Revit 2022+). |
+| `export_dwg` | Exports views or sheets to DWG, one file per view. |
+| `batch_export_sheets` | Exports every sheet of the document (or a sheet id list) in one call. |
 
 `batch_set_parameters` and `batch_create_sheets` default to `dryRun` true.
 `send_code_to_revit` receives `document`, `uiApplication`, and `uiDocument`.
@@ -46,6 +52,29 @@ Installation asks for that mode once.
 `set_revit_launch_mode` replaces the saved mode.
 `viewer` true in that file starts Viewer mode.
 A license window is left for the person.
+
+## Reliability
+
+Every tool accepts `timeoutSeconds` (1-900, default 180) when the call can run long: exports, heavy `send_code_to_revit`, `batch_execute`.
+When the budget expires, the answer is a receipt with `timedOut` true and an `operationId`: the operation may still be running inside Revit.
+`get_operation_status` with that id returns `running`, the original response once finished, or `unknown`.
+The add-in keeps the last 200 operations in memory and answers status lookups directly from the socket thread, so a busy UI thread cannot hide the answer.
+Never retry a mutating call blind after a timeout: the mutation can apply twice.
+
+Mutating commands (`delete_element`, `batch_set_parameters`, `batch_create_sheets`, `batch_execute`, `send_code_to_revit`) pin to the document of the first write.
+If the user switches the active document, a write is rejected instead of landing in the wrong model.
+`reset_document_pin` releases the binding when the switch is intentional; the next write pins the new document.
+
+Each Revit instance writes a random channel token into its instance file, and the server echoes it with every request.
+Requests without a valid token are rejected, so an unrelated local process cannot drive the model.
+Servers older than v1.3 do not send the token: pair a v1.3+ add-in with a v1.3+ server.
+
+`batch_execute` accepts `batch_set_parameters`, `batch_create_sheets`, `delete_element`, and `send_code_to_revit` as sub-commands.
+`ui_*` sub-commands are rejected (UI automation deadlocks on the Revit thread - use `ui_batch`), and nesting `batch_execute` is rejected.
+With `continueOnError` false a failed sub-command rolls the whole group back; with true the partial results apply and each row carries its own error.
+
+`export_pdf` needs Revit 2022 or newer; on 2020-2021 use `export_dwg` or `export_view_image`.
+Views with `CanBePrinted` false (view templates) fail the export - filter them out of the id list.
 
 `set_read_only` with `enabled` true rejects model writes and interface actions that change a control.
 Reads, screenshots, and scrolling remain available.

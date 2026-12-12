@@ -20,6 +20,11 @@ flowchart LR
 - Drive a plugin WPF window inside the Revit process: find a control, click, type, toggle, and wait until it appears.
 - Scout a window in one call with `ui_map` — a flat compact list of interactive controls instead of a huge tree.
 - Run a whole UI scenario in one call with `ui_batch`: find, click, toggle, select, type, and wait as named steps.
+- Run atomic model mutations with `batch_execute`: one undo step on success, full rollback on error.
+- Export sheets and views to PDF and DWG (`export_pdf`, `export_dwg`, `batch_export_sheets`).
+- Survive timeouts safely: a timed-out call returns an operation id, and `get_operation_status` reconciles the final result instead of blind retries.
+- Stay in the right document: mutating commands pin to the document of the first write and reject writes after an unexpected document switch.
+- Refuse impostors: every Revit instance requires its per-instance channel token.
 - Take a pixel screenshot of that window, one control, or the Revit window. The screenshot still works while Revit runs in Viewer mode.
 - Launch Revit in the mode saved at installation and close the add-in trust prompt.
 - Open the channel when Revit starts. No ribbon command has to be switched on.

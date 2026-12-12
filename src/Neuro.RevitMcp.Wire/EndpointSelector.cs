@@ -24,6 +24,11 @@ namespace Neuro.RevitMcp.Wire
         /// Порт на этом компьютере.
         /// </summary>
         public int Port { get; set; }
+
+        /// <summary>
+        /// Токен канала этой копии. Пусто у аддинов версии ниже 1.3 — они токен не проверяют.
+        /// </summary>
+        public string? Token { get; set; }
     }
 
     /// <summary>

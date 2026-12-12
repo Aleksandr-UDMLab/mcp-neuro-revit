@@ -1,4 +1,5 @@
 // [ai-assisted]
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -22,10 +23,42 @@ public sealed class RevitGateway
     // [ai-assisted] Последняя копия Revit, с которой команда выполнилась успешно
     private static int _stickyProcessId;
 
+    // [ai-assisted] Привязка мутаций к документу: pid -> хеш активного документа первой записи
+    private static readonly ConcurrentDictionary<int, DocumentPin> s_documentPins = new();
+
+    // Мутирующие команды, которым сервер подставляет expectedDocumentHash
+    private static readonly HashSet<string> s_mutatingTools = new(StringComparer.Ordinal)
+    {
+        "delete_element",
+        "batch_set_parameters",
+        "batch_create_sheets",
+        "batch_execute",
+        "send_code_to_revit"
+    };
+
     /// <summary>
     /// Процесс Revit, который выбирается по умолчанию, когда год и номер процесса не заданы.
     /// </summary>
     public static int StickyProcessId => _stickyProcessId;
+
+    /// <summary>
+    /// Снимает привязку к документу: следующая мутация привяжется к тому документу, что активен в момент исполнения.
+    /// </summary>
+    public static string ResetDocumentPin(int? processId)
+    {
+        if (processId is null)
+        {
+            var count = s_documentPins.Count;
+            s_documentPins.Clear();
+            return count == 0
+                ? "Привязки к документам не было — ничего сбрасывать не нужно."
+                : "Привязка к документу сброшена для всех копий Revit. Следующая мутирующая команда привяжется к активному документу заново.";
+        }
+
+        return s_documentPins.TryRemove(processId.Value, out _)
+            ? "Привязка к документу сброшена для процесса " + processId + ". Следующая мутирующая команда привяжется к активному документу заново."
+            : "У процесса " + processId + " не было привязки к документу.";
+    }
 
     /// <summary>
     /// Выполняет команду и возвращает ответ Revit как JSON.
@@ -57,10 +90,15 @@ public sealed class RevitGateway
         }
 
         var endpoint = selection.Endpoint;
+
+        // [ai-assisted] Бюджет вызова: timeoutSeconds в аргументах (1–900 с), по умолчанию 3 минуты
+        var timeoutSeconds = ReadTimeoutSeconds(arguments);
+        var requestId = Guid.NewGuid().ToString("N");
         try
         {
+            InjectDocumentPin(tool, arguments, endpoint.ProcessId);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, endpoint.Port, timeout.Token);
             await using var stream = client.GetStream();
@@ -70,9 +108,11 @@ public sealed class RevitGateway
             writer.AutoFlush = true;
             var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
             {
-                ["id"] = Guid.NewGuid().ToString("N"),
+                ["id"] = requestId,
                 ["tool"] = tool,
-                ["arguments"] = arguments
+                ["arguments"] = arguments,
+                ["token"] = endpoint.Token,
+                ["timeoutSeconds"] = timeoutSeconds
             }, JsonOptions);
             await writer.WriteLineAsync(payload.AsMemory(), timeout.Token);
             var response = await reader.ReadLineAsync(timeout.Token);
@@ -85,13 +125,16 @@ public sealed class RevitGateway
             if (response.Contains("\"ok\":true"))
             {
                 _stickyProcessId = endpoint.ProcessId;
+                LearnDocumentPin(tool, document.RootElement, endpoint.ProcessId);
             }
 
             return document.RootElement.Clone();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Error("Revit не ответил за 3 минуты. " + ChannelDiagnostics.Describe(endpoint));
+            // [ai-assisted] Квитанция таймаута: операция в Revit могла продолжить исполнение.
+            // Статус сверяется через get_operation_status — повторная мутация вслепую может примениться дважды
+            return TimeoutReceipt(requestId, timeoutSeconds, endpoint);
         }
         catch (System.Net.Sockets.SocketException exception)
         {
@@ -108,6 +151,76 @@ public sealed class RevitGateway
         catch (Exception exception)
         {
             return Error(tool + " завершился сбоем " + exception.GetType().Name + ": " + exception.Message);
+        }
+    }
+
+    private static int ReadTimeoutSeconds(Dictionary<string, object?> arguments)
+    {
+        const int fallback = 180;
+        if (!arguments.TryGetValue("timeoutSeconds", out var raw) || raw is null)
+        {
+            return fallback;
+        }
+
+        double value;
+        try
+        {
+            value = Convert.ToDouble(raw);
+        }
+        catch (Exception)
+        {
+            return fallback;
+        }
+
+        return (int)Math.Min(Math.Max(value, 1), 900);
+    }
+
+    private static JsonElement TimeoutReceipt(string requestId, int timeoutSeconds, RevitEndpoint endpoint)
+    {
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["ok"] = false,
+            ["timedOut"] = true,
+            ["operationId"] = requestId,
+            ["error"] = "Revit не ответил за " + timeoutSeconds + " с. " + ChannelDiagnostics.Describe(endpoint),
+            ["hint"] = "Операция могла продолжить выполняться в Revit после обрыва ожидания. " +
+                       "НЕ повторяй мутацию вслепую — она может примениться дважды. " +
+                       "Сверь финальный статус через get_operation_status с этим operationId."
+        }));
+        return document.RootElement.Clone();
+    }
+
+    private static void InjectDocumentPin(string tool, Dictionary<string, object?> arguments, int processId)
+    {
+        if (!s_mutatingTools.Contains(tool))
+        {
+            return;
+        }
+
+        if (s_documentPins.TryGetValue(processId, out var pin))
+        {
+            arguments["expectedDocumentHash"] = pin.Hash;
+        }
+    }
+
+    private static void LearnDocumentPin(string tool, JsonElement response, int processId)
+    {
+        if (!s_mutatingTools.Contains(tool) || s_documentPins.ContainsKey(processId))
+        {
+            return;
+        }
+
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("document", out var info) &&
+            info.ValueKind == JsonValueKind.Object &&
+            info.TryGetProperty("hash", out var hash) &&
+            hash.ValueKind == JsonValueKind.Number)
+        {
+            s_documentPins[processId] = new DocumentPin
+            {
+                Hash = hash.GetInt32(),
+                Title = info.TryGetProperty("title", out var title) ? title.GetString() : null
+            };
         }
     }
 
@@ -202,5 +315,12 @@ public sealed class RevitGateway
             ["error"] = message
         }));
         return document.RootElement.Clone();
+    }
+
+    private sealed class DocumentPin
+    {
+        public int Hash { get; set; }
+
+        public string? Title { get; set; }
     }
 }

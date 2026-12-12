@@ -8,13 +8,19 @@ namespace Neuro.RevitMcp
     /// </summary>
     internal static class Replies
     {
-        public static string Ok(string id, JsonValue result, JsonValue changes)
+        public static string Ok(string id, JsonValue result, JsonValue changes, JsonValue documentInfo = null)
         {
             var body = JsonValue.Object();
             body.Set("id", JsonValue.String(id ?? string.Empty));
             body.Set("ok", JsonValue.FromBoolean(true));
             body.Set("result", result);
             body.Set("changes", changes);
+            if (documentInfo is not null)
+            {
+                // Идентичность документа: сервер по ней привязывает мутации к одному документу
+                body.Set("document", documentInfo);
+            }
+
             return body.ToJson();
         }
 

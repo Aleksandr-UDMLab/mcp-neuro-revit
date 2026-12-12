@@ -791,6 +791,7 @@ public sealed class RevitTools
     public Task<JsonElement> SendCodeToRevit(
         [Description("Код внутри метода. Должен вернуть значение.")] string? code = null,
         [Description("Путь к .cs-файлу с кодом на этом компьютере. Если задан, имеет приоритет над code.")] string? codeFilePath = null,
+        [Description("Бюджет ожидания в секундах, 1-900. По умолчанию 180. Увеличивай для тяжёлых операций.")] int? timeoutSeconds = null,
         int? revitYear = null,
         int? processId = null,
         CancellationToken cancellationToken = default)
@@ -798,7 +799,132 @@ public sealed class RevitTools
         return Call("send_code_to_revit", new Dictionary<string, object?>
         {
             ["code"] = code,
-            ["codeFilePath"] = codeFilePath
+            ["codeFilePath"] = codeFilePath,
+            ["timeoutSeconds"] = timeoutSeconds
+        }, revitYear, processId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Выполняет пачку мутирующих команд модели в одной TransactionGroup: при ошибке полный откат, при успехе один undo-шаг.
+    /// </summary>
+    [McpServerTool(Name = "batch_execute")]
+    [Description("Пакет мутаций модели за один вызов: команды выполняются внутри общей TransactionGroup. Успех — всё схлопывается в один undo-шаг; ошибка без continueOnError — полный откат, модель остаётся чистой. До 20 подкоманд вида {tool, arguments}; допустимы batch_set_parameters, batch_create_sheets, delete_element, send_code_to_revit. ui_* запрещены (для интерфейса есть ui_batch), вложенный batch_execute запрещён. Это НЕ замена ui_batch: batch_execute для мутаций модели, ui_batch для интерфейса.")]
+    public Task<JsonElement> BatchExecute(
+        [Description("Подкоманды: tool + arguments.")] BatchExecuteCommand[] commands,
+        [Description("true — продолжать после ошибки подкоманды (без отката); false — откатить всё при первой ошибке.")] bool continueOnError = false,
+        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180.")] int? timeoutSeconds = null,
+        int? revitYear = null,
+        int? processId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Call("batch_execute", new Dictionary<string, object?>
+        {
+            ["commands"] = commands,
+            ["continueOnError"] = continueOnError,
+            ["timeoutSeconds"] = timeoutSeconds
+        }, revitYear, processId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Сверяет финальный статус операции, для которой пришла квитанция таймаута.
+    /// </summary>
+    [McpServerTool(Name = "get_operation_status")]
+    [Description("Финальный статус операции по operationId из квитанции таймаута (timedOut=true). Ответы: running — ещё выполняется, спроси позже; completed — исходный ответ с result/error и changes; unknown — операция не дошла или вытеснена из журнала (200 последних). Вызывай ПЕРЕД любым повтором мутации, прерванной таймаутом.")]
+    public Task<JsonElement> GetOperationStatus(
+        [Description("operationId из квитанции таймаута.")] string operationId,
+        int? revitYear = null,
+        int? processId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Call("get_operation_status", new Dictionary<string, object?>
+        {
+            ["operationId"] = operationId
+        }, revitYear, processId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Снимает привязку мутаций к документу.
+    /// </summary>
+    [McpServerTool(Name = "reset_document_pin")]
+    [Description("Мутирующие команды привязываются к документу первой записи: если пользователь переключит активный документ, запись отклоняется вместо того, чтобы уйти не туда. Вызови это, когда переключение документа намеренное — следующая мутация привяжется к новому документу.")]
+    public string ResetDocumentPin(
+        [Description("Номер процесса Revit. Пусто — сброс для всех копий.")] int? processId = null)
+    {
+        return RevitGateway.ResetDocumentPin(processId);
+    }
+
+    /// <summary>
+    /// Экспортирует виды или листы в PDF.
+    /// </summary>
+    [McpServerTool(Name = "export_pdf")]
+    [Description("Экспорт видов/листов в PDF через Revit API (Revit 2022+). combine=true — один общий PDF с fileName; false — по файлу на вид. outputFolder обязателен. Листы с CanBePrinted=false (шаблоны видов) вызывают ошибку — фильтруй заранее. Для всех листов разом удобнее batch_export_sheets.")]
+    public Task<JsonElement> ExportPdf(
+        [Description("Id видов для экспорта.")] long[]? viewIds = null,
+        [Description("Id листов для экспорта.")] long[]? sheetIds = null,
+        [Description("Полный путь папки для PDF.")] string? outputFolder = null,
+        [Description("true — один объединённый PDF.")] bool combine = false,
+        [Description("Имя файла для combine=true. Пусто — имя документа.")] string? fileName = null,
+        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180 — для десятков листов ставь больше.")] int? timeoutSeconds = null,
+        int? revitYear = null,
+        int? processId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Call("export_pdf", new Dictionary<string, object?>
+        {
+            ["viewIds"] = viewIds,
+            ["sheetIds"] = sheetIds,
+            ["outputFolder"] = outputFolder,
+            ["combine"] = combine,
+            ["fileName"] = fileName,
+            ["timeoutSeconds"] = timeoutSeconds
+        }, revitYear, processId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Экспортирует виды или листы в DWG.
+    /// </summary>
+    [McpServerTool(Name = "export_dwg")]
+    [Description("Экспорт видов/листов в DWG через Revit API — по файлу на вид, имена Revit формирует сам. outputFolder обязателен, в ответе список созданных файлов.")]
+    public Task<JsonElement> ExportDwg(
+        [Description("Id видов для экспорта.")] long[]? viewIds = null,
+        [Description("Id листов для экспорта.")] long[]? sheetIds = null,
+        [Description("Полный путь папки для DWG.")] string? outputFolder = null,
+        [Description("Префикс имени файлов. Пусто — стандартные имена Revit.")] string? fileName = null,
+        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180.")] int? timeoutSeconds = null,
+        int? revitYear = null,
+        int? processId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Call("export_dwg", new Dictionary<string, object?>
+        {
+            ["viewIds"] = viewIds,
+            ["sheetIds"] = sheetIds,
+            ["outputFolder"] = outputFolder,
+            ["fileName"] = fileName,
+            ["timeoutSeconds"] = timeoutSeconds
+        }, revitYear, processId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Экспортирует листы документа пакетно.
+    /// </summary>
+    [McpServerTool(Name = "batch_export_sheets")]
+    [Description("Все листы документа (или sheetIds) одной командой. format pdf (по умолчанию, объединённый файл) или dwg. Типовой сценарий проверки плагина документации: прогнал плагин → batch_export_sheets → сверил PDF с ожиданиями. Для десятков листов увеличь timeoutSeconds.")]
+    public Task<JsonElement> BatchExportSheets(
+        [Description("Id листов. Пусто — все листы документа.")] long[]? sheetIds = null,
+        [Description("Полный путь папки для файлов.")] string? outputFolder = null,
+        [Description("pdf или dwg.")] string format = "pdf",
+        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180 — для десятков листов ставь 600.")] int? timeoutSeconds = null,
+        int? revitYear = null,
+        int? processId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Call("batch_export_sheets", new Dictionary<string, object?>
+        {
+            ["sheetIds"] = sheetIds,
+            ["outputFolder"] = outputFolder,
+            ["format"] = format,
+            ["timeoutSeconds"] = timeoutSeconds
         }, revitYear, processId, cancellationToken);
     }
 
@@ -1177,4 +1303,21 @@ public sealed class BatchSheetInput
 
     /// <summary>Имя типа или семейства основной надписи. Пусто — без основной надписи.</summary>
     public string? TitleBlock { get; set; }
+}
+
+
+/// <summary>
+/// Подкоманда batch_execute: имя инструмента и его аргументы.
+/// </summary>
+public sealed class BatchExecuteCommand
+{
+    /// <summary>
+    /// Инструмент: batch_set_parameters, batch_create_sheets, delete_element или send_code_to_revit.
+    /// </summary>
+    public string? Tool { get; set; }
+
+    /// <summary>
+    /// Аргументы подкоманды как у прямого вызова её инструмента.
+    /// </summary>
+    public Dictionary<string, object?>? Arguments { get; set; }
 }

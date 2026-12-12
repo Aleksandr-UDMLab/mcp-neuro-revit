@@ -37,7 +37,8 @@ public static class RevitCatalog
                 {
                     ProcessId = root.GetProperty("processId").GetInt32(),
                     Year = root.GetProperty("year").GetInt32(),
-                    Port = root.GetProperty("port").GetInt32()
+                    Port = root.GetProperty("port").GetInt32(),
+                    Token = root.TryGetProperty("token", out var token) ? token.GetString() : null
                 };
             }
             catch (Exception exception) when (exception is JsonException or IOException or KeyNotFoundException)
