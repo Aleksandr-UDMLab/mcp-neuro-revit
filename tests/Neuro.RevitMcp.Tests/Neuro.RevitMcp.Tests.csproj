@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Neuro.RevitMcp.Wire\Neuro.RevitMcp.Wire.csproj" />
+    <Compile Include="..\..\src\Neuro.RevitMcp.Addin\LevelDiff.cs" Link="LevelDiff.cs" />
+    <Compile Include="..\..\src\Neuro.RevitMcp.Server\JournalLanguage.cs" Link="JournalLanguage.cs" />
   </ItemGroup>
 
 </Project>

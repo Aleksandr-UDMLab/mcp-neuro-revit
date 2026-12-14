@@ -14,14 +14,20 @@ internal static class StartupDialogCloser
 
     public static void Begin(int processId, TimeSpan? timeout = null, bool closeViewerWarning = true)
     {
+        var processStartUtc = TryGetProcessStartUtc(processId);
         _ = Task.Run(async () =>
         {
             try
             {
-                await CloseKnownDialogsAsync(processId, timeout ?? DefaultTimeout, closeViewerWarning).ConfigureAwait(false);
+                await CloseKnownDialogsAsync(processId, timeout ?? DefaultTimeout, closeViewerWarning, processStartUtc).ConfigureAwait(false);
             }
-            catch
+            catch (Exception exception)
             {
+                if (processStartUtc is not null)
+                {
+                    StartupTracker.NoteError(processId, processStartUtc.Value,
+                        "Автозакрытие стартовых диалогов завершилось сбоем " + exception.GetType().Name + ": " + exception.Message);
+                }
                 // Фоновое автозакрытие не должно ронять MCP-server.
             }
         });
@@ -30,11 +36,34 @@ internal static class StartupDialogCloser
     public static async Task<StartupDialogCloseResult> CloseKnownDialogsAsync(
         int processId,
         TimeSpan timeout,
-        bool closeViewerWarning = true)
+        bool closeViewerWarning = true,
+        DateTime? knownProcessStartUtc = null)
     {
         var result = new StartupDialogCloseResult();
         var deadline = DateTime.UtcNow + timeout;
         var clicked = new HashSet<long>();
+        var processStartUtc = knownProcessStartUtc ?? TryGetProcessStartUtc(processId);
+        if (processStartUtc is not null)
+        {
+            StartupTracker.RegisterCloser(processId, processStartUtc.Value, Math.Max(1, (int)Math.Round(timeout.TotalSeconds)));
+        }
+
+        void DialogSeen(string kind, string? title)
+        {
+            if (processStartUtc is not null)
+            {
+                StartupTracker.DialogSeen(processId, processStartUtc.Value, kind, title);
+            }
+        }
+
+        void ClickSent(string kind, string buttonText)
+        {
+            if (processStartUtc is not null)
+            {
+                StartupTracker.ClickSent(processId, processStartUtc.Value, kind, buttonText);
+            }
+        }
+
         var instanceFile = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Neuro",
@@ -47,6 +76,11 @@ internal static class StartupDialogCloser
             if (!ProcessIsAlive(processId))
             {
                 result.ProcessExited = true;
+                if (processStartUtc is not null)
+                {
+                    StartupTracker.CloserFinished(processId, processStartUtc.Value, result);
+                }
+
                 return result;
             }
 
@@ -56,9 +90,11 @@ internal static class StartupDialogCloser
                 var alwaysLoad = snapshot.Controls.FirstOrDefault(control => IsAlwaysLoadButton(control.Text));
                 if (alwaysLoad.Handle != IntPtr.Zero)
                 {
+                    DialogSeen("addinTrust", snapshot.Title);
                     if (clicked.Add(alwaysLoad.Handle.ToInt64()))
                     {
                         ClickButton(alwaysLoad.Handle);
+                        ClickSent("addinTrust", alwaysLoad.Text);
                         result.AlwaysLoadClicks++;
                     }
 
@@ -67,9 +103,11 @@ internal static class StartupDialogCloser
 
                 if (LooksLikeTrustDialog(snapshot) && TryFindLeftmostPushButton(snapshot, out var trustButton))
                 {
+                    DialogSeen("addinTrust", snapshot.Title);
                     if (clicked.Add(trustButton.Handle.ToInt64()))
                     {
                         ClickButton(trustButton.Handle);
+                        ClickSent("addinTrust", trustButton.Text);
                         result.AlwaysLoadClicks++;
                     }
 
@@ -78,6 +116,7 @@ internal static class StartupDialogCloser
 
                 if (LooksLikeMissingLicenseDialog(snapshot))
                 {
+                    DialogSeen("missingLicense", snapshot.Title);
                     continue;
                 }
 
@@ -85,9 +124,11 @@ internal static class StartupDialogCloser
                 var ignoreButton = snapshot.Controls.FirstOrDefault(control => IsIgnoreAndContinueButton(control.Text));
                 if (ignoreButton.Handle != IntPtr.Zero && LooksLikeUnresolvedLinksDialog(snapshot))
                 {
+                    DialogSeen("unresolvedLinks", snapshot.Title);
                     if (clicked.Add(ignoreButton.Handle.ToInt64()))
                     {
                         ClickButton(ignoreButton.Handle);
+                        ClickSent("unresolvedLinks", ignoreButton.Text);
                         result.UnresolvedLinksClicks++;
                     }
 
@@ -97,9 +138,11 @@ internal static class StartupDialogCloser
                 var closeButton = snapshot.Controls.FirstOrDefault(control => IsCloseButton(control.Text));
                 if (closeViewerWarning && closeButton.Handle != IntPtr.Zero && LooksLikeViewerDialog(snapshot))
                 {
+                    DialogSeen("viewerWarning", snapshot.Title);
                     if (clicked.Add(closeButton.Handle.ToInt64()))
                     {
                         ClickButton(closeButton.Handle);
+                        ClickSent("viewerWarning", closeButton.Text);
                         result.ViewerCloseClicks++;
                     }
                 }
@@ -115,7 +158,25 @@ internal static class StartupDialogCloser
 
         result.TimedOut = true;
         result.ChannelReady = File.Exists(instanceFile);
+        if (processStartUtc is not null)
+        {
+            StartupTracker.CloserFinished(processId, processStartUtc.Value, result);
+        }
+
         return result;
+    }
+
+    private static DateTime? TryGetProcessStartUtc(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.HasExited ? null : process.StartTime.ToUniversalTime();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static bool ProcessIsAlive(int processId)
@@ -177,13 +238,22 @@ internal static class StartupDialogCloser
     private static bool IsIgnoreAndContinueButton(string text)
     {
         var normalized = Normalize(text);
-        return normalized.Contains("игнорировать и продолжить", StringComparison.OrdinalIgnoreCase) ||
+        return normalized.Contains("игнорировать и продолжить открытие проекта", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("ignore and continue opening the project", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("игнорировать и продолжить", StringComparison.OrdinalIgnoreCase) ||
                normalized.Contains("ignore and continue", StringComparison.OrdinalIgnoreCase);
     }
 
     // [ai-assisted]
     private static bool LooksLikeUnresolvedLinksDialog(WindowSnapshot snapshot)
     {
+        var title = Normalize(snapshot.Title).Trim();
+        if (title.Equals("необработанные ссылки", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("unresolved links", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         var text = snapshot.AllText;
         return text.Contains("необработанные связи", StringComparison.OrdinalIgnoreCase) ||
                text.Contains("unresolved link", StringComparison.OrdinalIgnoreCase) ||

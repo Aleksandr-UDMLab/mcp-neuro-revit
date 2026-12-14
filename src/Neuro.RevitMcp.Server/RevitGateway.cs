@@ -65,12 +65,53 @@ public sealed class RevitGateway
     /// Любой сбой возвращается как ok:false с диагностикой — исключения наружу не уходят,
     /// чтобы клиент MCP не показывал пустое "An error occurred invoking".
     /// </summary>
-    public async Task<JsonElement> CallAsync(
+    public Task<JsonElement> CallAsync(
         string tool,
         Dictionary<string, object?> arguments,
         int? year,
         int? processId,
         CancellationToken cancellationToken)
+    {
+        return CallCoreAsync(tool, arguments, year, processId, cancellationToken, updateRoutingState: true);
+    }
+
+    /// <summary>
+    /// Выполняет read-only команду без изменения sticky process и привязок к документам.
+    /// </summary>
+    public Task<JsonElement> CallReadOnlyAsync(
+        string tool,
+        Dictionary<string, object?> arguments,
+        int? year,
+        int? processId,
+        CancellationToken cancellationToken)
+    {
+        return CallCoreAsync(tool, arguments, year, processId, cancellationToken, updateRoutingState: false);
+    }
+
+    /// <summary>
+    /// Выполняет только изолированный ui_batch без sticky process и document pin. Это не read-only режим:
+    /// защита записи остаётся на стороне add-in, а вызывающий инструмент обязан заранее проверить контекст.
+    /// </summary>
+    public Task<JsonElement> CallIsolatedUiBatchAsync(
+        Dictionary<string, object?> arguments,
+        int processId,
+        CancellationToken cancellationToken)
+    {
+        if (processId <= 0)
+        {
+            return Task.FromResult(Error("processId обязателен и должен быть положительным номером конкретного процесса Revit."));
+        }
+
+        return CallCoreAsync("ui_batch", arguments, year: null, processId: processId, cancellationToken: cancellationToken, updateRoutingState: false);
+    }
+
+    private async Task<JsonElement> CallCoreAsync(
+        string tool,
+        Dictionary<string, object?> arguments,
+        int? year,
+        int? processId,
+        CancellationToken cancellationToken,
+        bool updateRoutingState)
     {
         using var activity = ServerActivity.Track();
         var endpoints = RevitCatalog.Alive();
@@ -96,7 +137,11 @@ public sealed class RevitGateway
         var requestId = Guid.NewGuid().ToString("N");
         try
         {
-            InjectDocumentPin(tool, arguments, endpoint.ProcessId);
+            if (updateRoutingState)
+            {
+                InjectDocumentPin(tool, arguments, endpoint.ProcessId);
+            }
+
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             using var client = new TcpClient();
@@ -122,7 +167,7 @@ public sealed class RevitGateway
             }
 
             using var document = JsonDocument.Parse(SanitizeNonFiniteNumbers(response));
-            if (response.Contains("\"ok\":true"))
+            if (response.Contains("\"ok\":true") && updateRoutingState)
             {
                 _stickyProcessId = endpoint.ProcessId;
                 LearnDocumentPin(tool, document.RootElement, endpoint.ProcessId);

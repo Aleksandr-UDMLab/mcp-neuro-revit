@@ -84,7 +84,7 @@ public sealed class RevitTools
     /// Возвращает открытые копии Revit, у которых канал уже поднят.
     /// </summary>
     [McpServerTool(Name = "list_revit_instances")]
-    [Description("Список запущенных Revit с открытым каналом: год, номер процесса, порт. Поле isDefault — копия, которая выбирается без явного processId/revitYear (запоминается после первой успешной команды). Не нужно вызывать перед каждой командой: если копия одна или уже выбрана по умолчанию, команды идут в неё сами.")]
+    [Description("Lists running Revit instances with an open channel: year, process id, and port. isDefault is the instance selected when no explicit processId/revitYear is given (remembered after the first successful command). It does not need to be called before every command: if there is only one instance or a default is already selected, commands route to it automatically.")]
     public string ListRevitInstances()
     {
         var endpoints = RevitCatalog.Alive();
@@ -102,21 +102,22 @@ public sealed class RevitTools
     /// Запускает Revit выбранного года, открывает modelPath и фоново дожимает стартовые диалоги.
     /// </summary>
     [McpServerTool(Name = "launch_revit")]
-    [Description("Запускает Revit 2020–2027 в режиме, сохранённом при установке, и открывает modelPath. Не спрашивает режим заново. Смена режима — set_revit_launch_mode. Окно лицензии само не закрывает. forceNewInstance разрешает отдельную копию рядом с уже запущенной.")]
+    [Description("Launches Revit 2020–2027 in the mode saved during installation and opens modelPath. Does not ask for the mode again. Use set_revit_launch_mode to change it. Does not close the license window by itself. forceNewInstance allows a separate instance next to an already running one. With autoCloseStartupDialogs, automatic closing runs for up to startupTimeoutSeconds seconds only in the launched PID and only within the existing allowlist, including a correctly recognized missing-links dialog. Use get_startup_status/wait_until_ready with the returned PID for status and readiness.")]
     public string LaunchRevit(
-        [Description("Год Revit: 2020–2027.")] int year,
-        [Description("Полный путь к rvt. Пусто — без файла.")] string? modelPath = null,
-        [Description("true — запустить отдельную копию, даже если Revit этого года уже запущен.")] bool forceNewInstance = false,
-        [Description("true — фоново нажимать 'Всегда загружать'. Предупреждение Viewer закрывается только если сохранён режим Viewer.")] bool autoCloseStartupDialogs = true)
+        [Description("Revit year: 2020–2027.")] int year,
+        [Description("Full path to the .rvt file. Empty — no file.")] string? modelPath = null,
+        [Description("true — launch a separate instance even if this Revit year is already running.")] bool forceNewInstance = false,
+        [Description("true — click 'Всегда загружать' in the background in the launched PID. 'Игнорировать и продолжить открытие проекта' is clicked only when both the missing-links dialog and the button are recognized. The Viewer warning is closed only when Viewer mode is saved.")] bool autoCloseStartupDialogs = true,
+        [Description("Seconds for background startup-dialog dismissal: 1–900, default 120.")] int startupTimeoutSeconds = 120)
     {
-        return RevitLauncher.Launch(year, modelPath, forceNewInstance, autoCloseStartupDialogs, LaunchModeStore.ReadViewer());
+        return RevitLauncher.Launch(year, modelPath, forceNewInstance, autoCloseStartupDialogs, LaunchModeStore.ReadViewer(), startupTimeoutSeconds);
     }
 
     /// <summary>
     /// Возвращает режим, который launch_revit использует для следующего старта.
     /// </summary>
     [McpServerTool(Name = "get_revit_launch_mode")]
-    [Description("Сохранённый режим запуска Revit. viewer true — режим просмотра, false — полный Revit. Выбор делается один раз при установке.")]
+    [Description("Saved Revit launch mode. viewer true — Viewer mode, false — full Revit. The choice is made once during installation.")]
     public string GetRevitLaunchMode()
     {
         return JsonSerializer.Serialize(new
@@ -129,9 +130,9 @@ public sealed class RevitTools
     /// Меняет сохранённый режим следующих запусков Revit.
     /// </summary>
     [McpServerTool(Name = "set_revit_launch_mode")]
-    [Description("Меняет сохранённый режим следующих launch_revit. viewer true — режим просмотра, false — полный Revit. Уже открытый Revit не перезапускает и заново не спрашивает.")]
+    [Description("Changes the saved mode for subsequent launch_revit calls. viewer true — Viewer mode, false — full Revit. Does not restart an already open Revit and does not ask again.")]
     public string SetRevitLaunchMode(
-        [Description("true — Viewer, false — полный Revit.")] bool viewer)
+        [Description("true — Viewer, false — full Revit.")] bool viewer)
     {
         LaunchModeStore.Write(viewer);
         return viewer
@@ -143,11 +144,17 @@ public sealed class RevitTools
     /// Дожимает стартовые диалоги уже запущенного Revit.
     /// </summary>
     [McpServerTool(Name = "finish_revit_startup")]
-    [Description("Фоново закрывает диалоги доверия плагину и предупреждение Viewer у уже запущенного Revit. Не открывает модель и не закрывает Revit.")]
+    [Description("In the background, for up to startupTimeoutSeconds seconds, closes add-in trust dialogs, the Viewer warning, and a correctly recognized 'Необработанные ссылки' dialog in an already running Revit; the allowlist is not expanded. Pass an explicit processId when the target must be guaranteed. Does not open a model and does not close Revit.")]
     public string FinishRevitStartup(
-        [Description("Год Revit, если открыто несколько.")] int? revitYear = null,
-        [Description("Номер процесса Revit. Если задан, год не нужен.")] int? processId = null)
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Revit process id. Pass it explicitly when a guaranteed PID is required; when set, the year is not needed.")] int? processId = null,
+        [Description("Seconds for background startup-dialog dismissal: 1–900, default 120.")] int startupTimeoutSeconds = 120)
     {
+        if (startupTimeoutSeconds is < 1 or > 900)
+        {
+            return "startupTimeoutSeconds должен быть в диапазоне 1–900.";
+        }
+
         var process = FindRevitProcess(revitYear, processId, out var error);
         if (process is null)
         {
@@ -156,8 +163,9 @@ public sealed class RevitTools
 
         using (process)
         {
-            StartupDialogCloser.Begin(process.Id);
-            return "Автозакрытие стартовых диалогов запущено для процесса " + process.Id + ".";
+            StartupDialogCloser.Begin(process.Id, TimeSpan.FromSeconds(startupTimeoutSeconds));
+            return "Автозакрытие стартовых диалогов запущено для процесса " + process.Id +
+                   " на " + startupTimeoutSeconds + " с.";
         }
     }
 
@@ -165,11 +173,11 @@ public sealed class RevitTools
     /// Включает или выключает запрет записи.
     /// </summary>
     [McpServerTool(Name = "set_read_only")]
-    [Description("Режим только чтение для выбранного Revit. Удаление и выполнение кода в этом режиме отклоняются.")]
+    [Description("Read-only mode for the selected Revit instance. Deletion and code execution are rejected in this mode.")]
     public Task<JsonElement> SetReadOnly(
-        [Description("true — запретить запись.")] bool enabled,
-        [Description("Год Revit, если открыто несколько.")] int? revitYear = null,
-        [Description("Номер процесса, если открыты две копии одного года.")] int? processId = null,
+        [Description("true — forbid writes.")] bool enabled,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return _gateway.CallAsync("set_read_only", new Dictionary<string, object?>
@@ -182,23 +190,263 @@ public sealed class RevitTools
     /// Возвращает версию и возможности плагина в выбранном Revit.
     /// </summary>
     [McpServerTool(Name = "get_bridge_info")]
-    [Description("Версия add-in, год Revit и список возможностей канала. Полезно проверить, что сервер и add-in одной версии.")]
+    [Description("Add-in version, Revit year, and channel capability list. Useful for checking that the server and add-in have the same version.")]
     public Task<JsonElement> GetBridgeInfo(
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("get_bridge_info", new Dictionary<string, object?>(), revitYear, processId, cancellationToken);
     }
 
     /// <summary>
+    /// Проверяет перед действиями, что явно выбранный процесс Revit соответствует году и документу.
+    /// </summary>
+    [McpServerTool(Name = "inspect_revit_context")]
+    [Description("Read-only preflight context check before actions. Requires an explicit processId, expected Revit year, and full document path; compares the Revit runtimeYear, bridge build year, and path through existing read commands. status=match only when one PID is guaranteed and both runtimeYear and the full path match; otherwise mismatch or unknown with reason. An old bridge without runtimeYear returns unknown. Does not change default/sticky process, document pin, or read-only, and does not use send_code_to_revit.")]
+    public async Task<JsonElement> InspectRevitContext(
+        [Description("Required Revit process id. Routing is only to this PID.")] int processId,
+        [Description("Expected Revit year: 2020–2027.")] int expectedYear,
+        [Description("Expected full path to the Revit document.")] string expectedDocumentPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (processId <= 0)
+        {
+            return Error("processId обязателен и должен быть положительным номером процесса Revit.");
+        }
+
+        if (expectedYear is < 2020 or > 2027)
+        {
+            return Error("expectedYear обязателен и должен быть в диапазоне 2020–2027.");
+        }
+
+        if (string.IsNullOrWhiteSpace(expectedDocumentPath) || !IsFullyQualifiedPath(expectedDocumentPath))
+        {
+            return Error("expectedDocumentPath обязателен и должен быть полным путём к документу Revit.");
+        }
+
+        List<Neuro.RevitMcp.Wire.RevitEndpoint> endpoints;
+        string? catalogError = null;
+        try
+        {
+            endpoints = RevitCatalog.Alive()
+                .Where(endpoint => endpoint.ProcessId == processId)
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            endpoints = new List<Neuro.RevitMcp.Wire.RevitEndpoint>();
+            catalogError = "Ошибка чтения каталога каналов Revit: " + exception.GetType().Name + ": " + exception.Message;
+        }
+
+        var endpoint = endpoints.Count == 1 ? endpoints[0] : null;
+        string? endpointError = catalogError;
+        if (endpointError is null)
+        {
+            endpointError = endpoints.Count switch
+            {
+                1 => null,
+                0 => "Для PID " + processId + " нет живого endpoint Revit в каталоге каналов.",
+                _ => "Для PID " + processId + " найдено несколько endpoint Revit; единственный процесс не гарантирован."
+            };
+        }
+
+        JsonElement bridge = default;
+        JsonElement view = default;
+        JsonElement bridgeResult = default;
+        JsonElement viewResult = default;
+        string? bridgeError = endpointError;
+        string? viewError = endpointError;
+        if (endpoint is not null)
+        {
+            bridge = await _gateway.CallReadOnlyAsync(
+                "get_bridge_info",
+                new Dictionary<string, object?>(),
+                year: null,
+                processId: processId,
+                cancellationToken: cancellationToken);
+            view = await _gateway.CallReadOnlyAsync(
+                "get_current_view_info",
+                new Dictionary<string, object?>(),
+                year: null,
+                processId: processId,
+                cancellationToken: cancellationToken);
+            TryReadCommandResult(bridge, "get_bridge_info", out bridgeResult, out bridgeError);
+            TryReadCommandResult(view, "get_current_view_info", out viewResult, out viewError);
+        }
+
+        var bridgeProcessId = ReadInt32(bridgeResult, "processId");
+        var viewProcessId = ReadInt32(viewResult, "processId");
+        var processValues = new[] { bridgeProcessId, viewProcessId }
+            .Where(value => value is not null)
+            .Select(value => value!.Value)
+            .Distinct()
+            .ToList();
+        var respondedWrongPid = processValues.Any(value => value != processId);
+        string processStatus;
+        string? processReason;
+        if (respondedWrongPid)
+        {
+            processStatus = "mismatch";
+            processReason = "Ответ канала пришёл не от запрошенного PID " + processId + ".";
+        }
+        else if (endpointError is not null)
+        {
+            processStatus = "unknown";
+            processReason = endpointError;
+        }
+        else if (bridgeError is not null || viewError is not null)
+        {
+            processStatus = "unknown";
+            processReason = "Не удалось подтвердить PID обеими командами чтения: " +
+                            (bridgeError ?? viewError ?? "неизвестная ошибка канала.");
+        }
+        else if (bridgeProcessId != processId || viewProcessId != processId)
+        {
+            processStatus = "unknown";
+            processReason = "В ответах чтения нет processId, равного запрошенному; единственный PID не гарантирован.";
+        }
+        else
+        {
+            processStatus = "match";
+            processReason = null;
+        }
+
+        var endpointYear = endpoint?.Year;
+        var bridgeYear = ReadInt32(bridgeResult, "revitYear", "year");
+        var viewYear = ReadInt32(viewResult, "year", "revitYear");
+        var runtimeYear = ReadInt32(viewResult, "runtimeYear");
+        var buildYearValues = new[] { endpointYear, bridgeYear, viewYear }
+            .Where(value => value is not null)
+            .Select(value => value!.Value)
+            .Distinct()
+            .ToList();
+        string yearStatus;
+        string? yearReason;
+        int? actualYear = runtimeYear;
+        int? buildYear = null;
+        if (runtimeYear is null)
+        {
+            yearStatus = "unknown";
+            yearReason = "Мост не вернул runtimeYear из application.Application.VersionNumber; старый мост не может подтвердить реальный год Revit.";
+        }
+        else if (buildYearValues.Count == 0)
+        {
+            yearStatus = "unknown";
+            yearReason = "Не удалось определить compile-time год сборки моста для сверки с runtimeYear.";
+        }
+        else if (buildYearValues.Count > 1)
+        {
+            yearStatus = "unknown";
+            yearReason = "Источники compile-time года противоречат друг другу: endpoint=" + EndpointYearText(endpointYear) +
+                         ", bridge=" + EndpointYearText(bridgeYear) + ", view=" + EndpointYearText(viewYear) + ".";
+        }
+        else
+        {
+            buildYear = buildYearValues[0];
+            if (runtimeYear != buildYear)
+            {
+                yearStatus = "mismatch";
+                yearReason = "runtimeYear Revit " + runtimeYear + " не совпадает с годом сборки моста " + buildYear + ".";
+            }
+            else if (runtimeYear != expectedYear)
+            {
+                yearStatus = "mismatch";
+                yearReason = "Ожидался Revit " + expectedYear + ", фактический runtimeYear Revit " + runtimeYear + ".";
+            }
+            else
+            {
+                yearStatus = "match";
+                yearReason = null;
+            }
+        }
+
+        var actualDocumentPath = ReadDocumentPath(view, viewResult);
+        var actualDocumentTitle = ReadString(viewResult, "documentTitle") ?? ReadDocumentString(view, "title");
+        string pathStatus;
+        string? pathReason;
+        if (string.IsNullOrWhiteSpace(actualDocumentPath))
+        {
+            pathStatus = "unknown";
+            pathReason = "Существующие read-only команды не вернули полный путь документа; match по документу невозможен.";
+        }
+        else if (!IsFullyQualifiedPath(actualDocumentPath))
+        {
+            pathStatus = "unknown";
+            pathReason = "Команда чтения вернула путь документа не в полной форме: " + actualDocumentPath + ".";
+        }
+        else if (SameDocumentPath(expectedDocumentPath, actualDocumentPath))
+        {
+            pathStatus = "match";
+            pathReason = null;
+        }
+        else
+        {
+            pathStatus = "mismatch";
+            pathReason = "Ожидался документ '" + expectedDocumentPath + "', фактически открыт '" + actualDocumentPath + "'.";
+        }
+
+        var mismatchReasons = new List<string>();
+        var unknownReasons = new List<string>();
+        CollectCheckReason(processStatus, processReason, mismatchReasons, unknownReasons);
+        CollectCheckReason(yearStatus, yearReason, mismatchReasons, unknownReasons);
+        CollectCheckReason(pathStatus, pathReason, mismatchReasons, unknownReasons);
+        var status = mismatchReasons.Count > 0
+            ? "mismatch"
+            : processStatus == "match" && yearStatus == "match" && pathStatus == "match"
+                ? "match"
+                : "unknown";
+        var reason = status == "match"
+            ? "PID, год Revit и полный путь документа совпали."
+            : string.Join(" ", mismatchReasons.Concat(unknownReasons));
+
+        return ToJsonElement(new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["status"] = status,
+            ["reason"] = reason,
+            ["processId"] = processId,
+            ["expected"] = new Dictionary<string, object?>
+            {
+                ["revitYear"] = expectedYear,
+                ["documentPath"] = expectedDocumentPath
+            },
+            ["actual"] = new Dictionary<string, object?>
+            {
+                ["processId"] = processValues.Count == 1 ? (int?)processValues[0] : null,
+                ["revitYear"] = actualYear,
+                ["runtimeYear"] = runtimeYear,
+                ["buildYear"] = buildYear,
+                ["documentPath"] = actualDocumentPath,
+                ["documentTitle"] = actualDocumentTitle,
+                ["endpointYear"] = endpointYear,
+                ["bridgeYear"] = bridgeYear,
+                ["viewYear"] = viewYear,
+                ["bridgeProcessId"] = bridgeProcessId,
+                ["viewProcessId"] = viewProcessId
+            },
+            ["checks"] = new Dictionary<string, object?>
+            {
+                ["process"] = CheckResult(processStatus, processReason),
+                ["year"] = CheckResult(yearStatus, yearReason),
+                ["path"] = CheckResult(pathStatus, pathReason)
+            },
+            ["serverVersion"] = typeof(RevitTools).Assembly.GetName().Version?.ToString() ?? "unknown",
+            ["bridgeVersion"] = ReadString(bridgeResult, "addinVersion", "bridgeVersion", "version"),
+            ["catalogError"] = catalogError,
+            ["readOnly"] = true,
+            ["usedCommands"] = new[] { "get_bridge_info", "get_current_view_info" }
+        });
+    }
+
+    /// <summary>
     /// Возвращает активный вид.
     /// </summary>
     [McpServerTool(Name = "get_current_view_info")]
-    [Description("Активный вид: имя, тип, масштаб, заголовок документа. Координаты дальше в миллиметрах.")]
+    [Description("Active view: name, type, scale, and document title. Coordinates are in millimeters.")]
     public Task<JsonElement> GetCurrentViewInfo(
-        [Description("Год Revit, если открыто несколько.")] int? revitYear = null,
-        [Description("Номер процесса, если открыты две копии одного года.")] int? processId = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("get_current_view_info", new Dictionary<string, object?>(), revitYear, processId, cancellationToken);
@@ -208,13 +456,13 @@ public sealed class RevitTools
     /// Массово записывает параметры. По умолчанию выполняет только проверку без записи.
     /// </summary>
     [McpServerTool(Name = "batch_set_parameters")]
-    [Description("Массовая запись параметров. Протокол два шага: 1) вызов с dryRun=true (по умолчанию) — проверка без изменения модели, смотри errorCount и сообщения по строкам; 2) если ошибок нет — повторный вызов с dryRun=false, тогда пишется в модель. Или передай updates, или CSV с колонками elementId,parameter,value[,target][,useValueString]. Значения по умолчанию пишутся через SetValueString.")]
+    [Description("Batch parameter writing. Two-step protocol: 1) call with dryRun=true (default) — validation without changing the model; inspect errorCount and per-row messages; 2) if there are no errors, call again with dryRun=false to write to the model. Pass either updates or CSV with columns elementId,parameter,value[,target][,useValueString]. Values are written through SetValueString by default.")]
     public Task<JsonElement> BatchSetParameters(
-        [Description("Строки: elementId, parameter, value, необязательно target=instance/type и useValueString.")] BatchParameterUpdate[]? updates = null,
-        [Description("CSV с заголовками elementId,parameter,value.")] string? csv = null,
-        [Description("true — только проверить; false — записать в модель.")] bool dryRun = true,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Rows: elementId, parameter, value, optional target=instance/type and useValueString.")] BatchParameterUpdate[]? updates = null,
+        [Description("CSV with headers elementId,parameter,value.")] string? csv = null,
+        [Description("true — validate only; false — write to the model.")] bool dryRun = true,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("batch_set_parameters", new Dictionary<string, object?>
@@ -229,13 +477,13 @@ public sealed class RevitTools
     /// Массово создаёт листы. По умолчанию выполняет только проверку без записи.
     /// </summary>
     [McpServerTool(Name = "batch_create_sheets")]
-    [Description("Массовое создание листов. Протокол два шага: 1) вызов с dryRun=true (по умолчанию) — проверка без изменения модели; 2) если в ответе нет ошибок — повторный вызов с dryRun=false. Или передай sheets, или CSV с колонками sheetNumber,sheetName,titleBlock. Пустой titleBlock создаёт лист без основной надписи.")]
+    [Description("Batch sheet creation. Two-step protocol: 1) call with dryRun=true (default) — validation without changing the model; 2) if the response has no errors, call again with dryRun=false. Pass either sheets or CSV with columns sheetNumber,sheetName,titleBlock. An empty titleBlock creates a sheet without a title block.")]
     public Task<JsonElement> BatchCreateSheets(
-        [Description("Строки: sheetNumber, sheetName, titleBlock.")] BatchSheetInput[]? sheets = null,
-        [Description("CSV с заголовками sheetNumber,sheetName,titleBlock.")] string? csv = null,
-        [Description("true — только проверить; false — создать листы.")] bool dryRun = true,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Rows: sheetNumber, sheetName, titleBlock.")] BatchSheetInput[]? sheets = null,
+        [Description("CSV with headers sheetNumber,sheetName,titleBlock.")] string? csv = null,
+        [Description("true — validate only; false — create sheets.")] bool dryRun = true,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("batch_create_sheets", new Dictionary<string, object?>
@@ -250,10 +498,10 @@ public sealed class RevitTools
     /// Возвращает окна текущего процесса Revit.
     /// </summary>
     [McpServerTool(Name = "ui_list_windows")]
-    [Description("Список окон текущего процесса Revit через UI Automation. В ответе handle, title, controlType и bounds.")]
+    [Description("Lists windows of the current Revit process through UI Automation. The response contains handle, title, controlType, and bounds.")]
     public Task<JsonElement> UiListWindows(
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("ui_list_windows", new Dictionary<string, object?>(), revitYear, processId, cancellationToken);
@@ -263,14 +511,14 @@ public sealed class RevitTools
     /// Возвращает дерево контролов окна.
     /// </summary>
     [McpServerTool(Name = "ui_get_tree")]
-    [Description("Дерево UI Automation для окна. ВНИМАНИЕ: ответ огромный (десятки тысяч символов) — это крайняя мера, когда ui_find не справился. Обычный путь — ui_find по automationId. Окно задаётся windowTitle или windowHandle из ui_list_windows. Элементы получают handle для следующих ui-команд; handle протухает после каждого нового снапшота дерева — действуй сразу.")]
+    [Description("UI Automation tree for a window. WARNING: the response is huge (tens of thousands of characters) — use only as a last resort when ui_find is insufficient. The normal path is ui_find by automationId. The window is selected by windowTitle or windowHandle from ui_list_windows. Elements receive handles for subsequent UI commands; a handle expires after each new tree snapshot — use it immediately.")]
     public Task<JsonElement> UiGetTree(
-        [Description("Подстрока заголовка окна.")] string? windowTitle = null,
-        [Description("Handle окна из ui_list_windows.")] string? windowHandle = null,
-        [Description("Глубина дерева, по умолчанию 5.")] int maxDepth = 5,
-        [Description("Максимум узлов, по умолчанию 500.")] int maxNodes = 500,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Window title substring.")] string? windowTitle = null,
+        [Description("Window handle from ui_list_windows.")] string? windowHandle = null,
+        [Description("Tree depth, default 5.")] int maxDepth = 5,
+        [Description("Maximum nodes, default 500.")] int maxNodes = 500,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("ui_get_tree", new Dictionary<string, object?>
@@ -286,23 +534,23 @@ public sealed class RevitTools
     /// Возвращает компактную плоскую карту интерактивных контролов окна или поддерева.
     /// </summary>
     [McpServerTool(Name = "ui_map")]
-    [Description("Компактная плоская карта UI для быстрой разведки перед ui_batch. В отличие от ui_get_tree возвращает не вложенное дерево, а список интерактивных контролов: handle, automationId, name, controlType, состояние value/toggle/selection, depth и path. Используй windowTitle для окна или automationId/handle для поддерева. interactiveOnly=true убирает контейнеры; includeText=true добавляет текстовые подписи; controlTypes — фильтр через запятую, например 'Button,CheckBox,ComboBox'. compact=true убирает bounds/patterns/className и укорачивает path — обычно оставляй включённым, чтобы не тратить токены. Это основной инструмент первичного анализа окна: один вызов вместо чтения огромного дерева.")]
+    [Description("Compact flat UI map for fast reconnaissance before ui_batch. Unlike ui_get_tree, returns a list of interactive controls rather than a nested tree: handle, automationId, name, controlType, value/toggle/selection state, depth, and path. Use windowTitle for a window or automationId/handle for a subtree. interactiveOnly=true removes containers; includeText=true adds text labels; controlTypes is a comma-separated filter, for example 'Button,CheckBox,ComboBox'. compact=true removes bounds/patterns/className and shortens path — normally keep it enabled to save tokens. This is the primary window reconnaissance tool: one call instead of reading a huge tree.")]
     public Task<JsonElement> UiMap(
-        [Description("Подстрока заголовка окна.")] string? windowTitle = null,
-        [Description("Handle окна или контрола из ui_list_windows/ui_get_tree.")] string? handle = null,
-        [Description("AutomationId корневого контрола, если нужна карта только поддерева.")] string? automationId = null,
-        [Description("Имя корневого контрола, если нужна карта только поддерева.")] string? name = null,
-        [Description("Тип корневого контрола, если нужна карта только поддерева.")] string? controlType = null,
-        [Description("Глубина обхода, по умолчанию 7, максимум 12.")] int maxDepth = 7,
-        [Description("Максимум посещённых узлов, по умолчанию 300, максимум 3000.")] int maxNodes = 300,
-        [Description("Максимум строк в ответе, по умолчанию 100. Если truncated=true — запроси следующую порцию через skip.")] int maxItems = 100,
-        [Description("Сколько строк пропустить от начала списка — для постраничного чтения больших окон.")] int skip = 0,
-        [Description("true — возвращать интерактивные/адресуемые контролы; false — включать и контейнеры.")] bool interactiveOnly = true,
-        [Description("true — включать ControlType.Text без AutomationId.")] bool includeText = false,
-        [Description("true — компактные строки без bounds/patterns/className.")] bool compact = true,
-        [Description("Необязательный фильтр типов через запятую: Button,CheckBox,ComboBox,Edit,TreeItem.")] string? controlTypes = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Window title substring.")] string? windowTitle = null,
+        [Description("Window or control handle from ui_list_windows/ui_get_tree.")] string? handle = null,
+        [Description("AutomationId of the root control when only a subtree map is needed.")] string? automationId = null,
+        [Description("Name of the root control when only a subtree map is needed.")] string? name = null,
+        [Description("Type of the root control when only a subtree map is needed.")] string? controlType = null,
+        [Description("Traversal depth, default 7, maximum 12.")] int maxDepth = 7,
+        [Description("Maximum visited nodes, default 300, maximum 3000.")] int maxNodes = 300,
+        [Description("Maximum rows in the response, default 100. If truncated=true, request the next portion through skip.")] int maxItems = 100,
+        [Description("Number of rows to skip from the start of the list, for paging through large windows.")] int skip = 0,
+        [Description("true — return interactive/addressable controls; false — include containers too.")] bool interactiveOnly = true,
+        [Description("true — include ControlType.Text without AutomationId.")] bool includeText = false,
+        [Description("true — compact rows without bounds/patterns/className.")] bool compact = true,
+        [Description("Optional comma-separated control type filter: Button,CheckBox,ComboBox,Edit,TreeItem.")] string? controlTypes = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("ui_map", new Dictionary<string, object?>
@@ -327,11 +575,11 @@ public sealed class RevitTools
     /// Возвращает состояние одного контрола.
     /// </summary>
     [McpServerTool(Name = "ui_get_state")]
-    [Description("Состояние контрола по handle из ui_get_tree: имя, AutomationId, тип, доступность, value, toggle/selection/scroll состояние.")]
+    [Description("Control state by handle from ui_get_tree: name, AutomationId, type, availability, value, and toggle/selection/scroll state.")]
     public Task<JsonElement> UiGetState(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("ui_get_state", new Dictionary<string, object?>
@@ -344,11 +592,11 @@ public sealed class RevitTools
     /// Нажимает контрол через InvokePattern или координатный fallback.
     /// </summary>
     [McpServerTool(Name = "ui_click")]
-    [Description("Нажать кнопку или другой контрол по handle. При режиме read-only отклоняется, потому что нажатие может менять модель.")]
+    [Description("Click a button or another control by handle. Rejected in read-only mode because a click can change the model.")]
     public Task<JsonElement> UiClick(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_click", handle, null, revitYear, processId, cancellationToken);
@@ -358,11 +606,11 @@ public sealed class RevitTools
     /// Переключает чекбокс или radio button.
     /// </summary>
     [McpServerTool(Name = "ui_toggle")]
-    [Description("Переключить CheckBox/RadioButton по handle через TogglePattern. При режиме read-only отклоняется.")]
+    [Description("Toggle a CheckBox/RadioButton by handle through TogglePattern. Rejected in read-only mode.")]
     public Task<JsonElement> UiToggle(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_toggle", handle, null, revitYear, processId, cancellationToken);
@@ -372,12 +620,12 @@ public sealed class RevitTools
     /// Выбирает элемент списка или ComboBox.
     /// </summary>
     [McpServerTool(Name = "ui_select")]
-    [Description("Выбрать элемент списка/ComboBox по handle контейнера. Передай handle ComboBox и itemName — MCP сам раскроет список, дождётся пунктов и выберет видимый ListItem с SelectionItemPattern. Не выбирай по handle текстового элемента внутри ComboBox — он не поддерживает выбор.")]
+    [Description("Select a list/ComboBox item by container handle. Pass the ComboBox handle and itemName — MCP expands the list, waits for items, and selects a visible ListItem with SelectionItemPattern. Do not select by the handle of the text element inside a ComboBox — it does not support selection.")]
     public Task<JsonElement> UiSelect(
-        [Description("Handle ComboBox/ListBox или пункта списка.")] string handle,
-        [Description("Имя пункта для выбора.")] string? itemName = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Handle of a ComboBox/ListBox or list item.")] string handle,
+        [Description("Name of the item to select.")] string? itemName = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_select", handle, new Dictionary<string, object?>
@@ -390,12 +638,12 @@ public sealed class RevitTools
     /// Записывает текст или значение в контрол.
     /// </summary>
     [McpServerTool(Name = "ui_set_value")]
-    [Description("Установить значение TextBox/другого контрола через ValuePattern. Для ComboBox используй ui_select.")]
+    [Description("Set the value of a TextBox or another control through ValuePattern. For ComboBox, use ui_select.")]
     public Task<JsonElement> UiSetValue(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        [Description("Новое значение.")] string value,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("New value.")] string value,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_set_value", handle, new Dictionary<string, object?>
@@ -408,13 +656,13 @@ public sealed class RevitTools
     /// Прокручивает контрол.
     /// </summary>
     [McpServerTool(Name = "ui_scroll")]
-    [Description("Прокрутить контрол через ScrollPattern. direction: up/down/left/right; amount: small/large/page.")]
+    [Description("Scroll a control through ScrollPattern. direction: up/down/left/right; amount: small/large/page.")]
     public Task<JsonElement> UiScroll(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        [Description("up, down, left или right.")] string direction = "down",
-        [Description("small, large или page.")] string amount = "small",
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("up, down, left, or right.")] string direction = "down",
+        [Description("small, large, or page.")] string amount = "small",
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_scroll", handle, new Dictionary<string, object?>
@@ -428,11 +676,11 @@ public sealed class RevitTools
     /// Подводит элемент в видимую область.
     /// </summary>
     [McpServerTool(Name = "ui_bring_into_view")]
-    [Description("Показать элемент в видимой области через ScrollItemPattern или focus.")]
+    [Description("Bring an element into the visible area through ScrollItemPattern or focus.")]
     public Task<JsonElement> UiBringIntoView(
-        [Description("Handle элемента из ui_get_tree.")] string handle,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree.")] string handle,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_bring_into_view", handle, null, revitYear, processId, cancellationToken);
@@ -442,15 +690,15 @@ public sealed class RevitTools
     /// Ищет элемент по AutomationId, имени и типу.
     /// </summary>
     [McpServerTool(Name = "ui_find")]
-    [Description("Найти контрол по automationId/name/controlType. Самый быстрый и надёжный ключ — automationId (у контролов плагинов он есть в XAML). Если windowTitle не задан, поиск идёт по окнам текущего Revit. Возвращает handle; handle действует только до следующего снапшота — используй сразу в ui_click/ui_toggle/ui_select.")]
+    [Description("Find a control by automationId/name/controlType. The fastest and most reliable key is automationId (plugin controls have it in XAML). If windowTitle is not set, search runs across the windows of the current Revit instance. Returns a handle; the handle is valid only until the next snapshot — use it immediately in ui_click/ui_toggle/ui_select.")]
     public Task<JsonElement> UiFind(
-        [Description("AutomationId контрола.")] string? automationId = null,
-        [Description("Имя или подстрока имени контрола.")] string? name = null,
-        [Description("Button, CheckBox, ComboBox, DataGrid, TextBox и т.п.")] string? controlType = null,
-        [Description("Подстрока заголовка окна.")] string? windowTitle = null,
-        [Description("true — имя должно совпасть полностью.")] bool exact = false,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Control AutomationId.")] string? automationId = null,
+        [Description("Control name or name substring.")] string? name = null,
+        [Description("Button, CheckBox, ComboBox, DataGrid, TextBox, and similar control types.")] string? controlType = null,
+        [Description("Window title substring.")] string? windowTitle = null,
+        [Description("true — the name must match exactly.")] bool exact = false,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiFindCall(automationId, name, controlType, windowTitle, exact, revitYear, processId, cancellationToken);
@@ -460,12 +708,12 @@ public sealed class RevitTools
     /// Выполняет пакет UI-действий за одно обращение к MCP.
     /// </summary>
     [McpServerTool(Name = "ui_batch")]
-    [Description("Пакет UI Automation за ОДИН вызов MCP — основной быстрый способ тестировать интерфейсы. Шаги выполняются последовательно, но между ними UI Revit получает время обновиться; wait/delay не блокируют Revit, в отличие от скриптов внутри UI-thread. Каждый шаг: action + селектор automationId/name/controlType/windowTitle или handle. Действия: find, state, click, toggle, select, setValue, scroll, bringIntoView, wait, delay, screenshot. Пример steps: [{action:'click',automationId:'Open'},{action:'select',automationId:'Template',itemName:'Опоры'},{action:'setValue',automationId:'Note',value:'текст'},{action:'state',automationId:'Save'}]. find/state/storeAs сохраняет handle; следующий шаг может использовать handle:'@имя' или useLastHandle=true. Обычно селекторы automationId быстрее и надёжнее handle. stopOnError=true останавливает пакет на первой ошибке; ответ содержит результат и durationMs каждого шага.")]
+    [Description("UI Automation batch in ONE MCP call — the primary fast way to test interfaces. Steps run sequentially, but the Revit UI gets time to refresh between them; wait/delay do not block Revit, unlike scripts inside the UI thread. Each step: action + selector automationId/name/controlType/windowTitle or handle. Actions: find, state, click, toggle, select, setValue, scroll, bringIntoView, wait, delay, screenshot. Example steps: [{action:'click',automationId:'Open'},{action:'select',automationId:'Template',itemName:'Columns'},{action:'setValue',automationId:'Note',value:'text'},{action:'state',automationId:'Save'}]. find/state/storeAs saves a handle; the next step can use handle:'@name' or useLastHandle=true. automationId selectors are usually faster and more reliable than handles. stopOnError=true stops the batch on the first error; the response contains the result and durationMs of each step.")]
     public async Task<JsonElement> UiBatch(
-        [Description("Массив шагов. Обязательное поле action; дальше селектор или handle и параметры действия.")] UiBatchStep[] steps,
-        [Description("true — остановиться на первой ошибке; false — выполнить все шаги и собрать ошибки построчно.")] bool stopOnError = true,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Array of steps. action is required; then a selector or handle and action parameters.")] UiBatchStep[] steps,
+        [Description("true — stop on the first error; false — execute all steps and collect errors row by row.")] bool stopOnError = true,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         if (steps is null || steps.Length == 0)
@@ -592,15 +840,15 @@ public sealed class RevitTools
     /// Ждёт появления элемента короткими отдельными вызовами Revit.
     /// </summary>
     [McpServerTool(Name = "ui_wait_for")]
-    [Description("Ждать контрол по automationId/name/controlType до timeoutMilliseconds. Ожидание выполняется отдельными короткими вызовами, чтобы не блокировать UI Revit.")]
+    [Description("Wait for a control by automationId/name/controlType until timeoutMilliseconds. Waiting is performed as separate short calls so the Revit UI is not blocked.")]
     public async Task<JsonElement> UiWaitFor(
-        [Description("AutomationId контрола.")] string? automationId = null,
-        [Description("Имя или подстрока имени контрола.")] string? name = null,
-        [Description("Button, CheckBox, ComboBox, DataGrid, TextBox и т.п.")] string? controlType = null,
-        [Description("Подстрока заголовка окна.")] string? windowTitle = null,
-        [Description("Таймаут в миллисекундах, по умолчанию 5000, максимум 30000.")] int timeoutMilliseconds = 5000,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Control AutomationId.")] string? automationId = null,
+        [Description("Control name or name substring.")] string? name = null,
+        [Description("Button, CheckBox, ComboBox, DataGrid, TextBox, and similar control types.")] string? controlType = null,
+        [Description("Window title substring.")] string? windowTitle = null,
+        [Description("Timeout in milliseconds, default 5000, maximum 30000.")] int timeoutMilliseconds = 5000,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         var timeout = TimeSpan.FromMilliseconds(Math.Min(Math.Max(timeoutMilliseconds, 100), 30000));
@@ -626,18 +874,18 @@ public sealed class RevitTools
     /// Делает PNG-снимок области контрола или окна.
     /// </summary>
     [McpServerTool(Name = "ui_screenshot")]
-    [Description("PNG-снимок интерфейса Revit: контрол по handle, окно по windowTitle, главное окно target=revit, весь экран target=screen или прямоугольник x/y/width/height. Если filePath пустой, файл создаётся в %TEMP%\\NeuroRevitMcp\\screenshots; путь возвращается в ответе.")]
+    [Description("PNG screenshot of the Revit interface: a control by handle, a window by windowTitle, the main window with target=revit, the whole screen with target=screen, or a rectangle x/y/width/height. If filePath is empty, the file is created in %TEMP%\\NeuroRevitMcp\\screenshots; the path is returned in the response.")]
     public Task<JsonElement> UiScreenshot(
-        [Description("Handle элемента из ui_get_tree или окна из ui_list_windows. Необязателен для target=revit/screen.")] string? handle = null,
-        [Description("Полный путь PNG. Пусто — временный файл.")] string? filePath = null,
-        [Description("Цель: element, window, revit, screen. Пусто — главное окно Revit.")] string? target = null,
-        [Description("Заголовок окна, если снимается окно без handle.")] string? windowTitle = null,
-        [Description("X области экрана; требуется вместе с y,width,height.")] double? x = null,
-        [Description("Y области экрана.")] double? y = null,
-        [Description("Ширина области экрана.")] double? width = null,
-        [Description("Высота области экрана.")] double? height = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Element handle from ui_get_tree or window handle from ui_list_windows. Optional for target=revit/screen.")] string? handle = null,
+        [Description("Full PNG path. Empty — temporary file.")] string? filePath = null,
+        [Description("Target: element, window, revit, screen. Empty — main Revit window.")] string? target = null,
+        [Description("Window title when capturing a window without a handle.")] string? windowTitle = null,
+        [Description("X coordinate of the screen area; required together with y,width,height.")] double? x = null,
+        [Description("Y coordinate of the screen area.")] double? y = null,
+        [Description("Width of the screen area.")] double? width = null,
+        [Description("Height of the screen area.")] double? height = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return UiAction("ui_screenshot", handle, new Dictionary<string, object?>
@@ -656,14 +904,14 @@ public sealed class RevitTools
     /// Экспортирует активный или указанный вид/лист в PNG через Revit API.
     /// </summary>
     [McpServerTool(Name = "export_view_image")]
-    [Description("PNG активного или указанного вида/листа через Revit API, без зависимости от того, что видно на мониторе. В Revit Viewer не работает: Viewer запрещает экспорт данных проекта. viewId необязателен: пусто — активный вид. filePath пустой — файл во временной папке, путь возвращается в ответе.")]
+    [Description("PNG export of the active or specified view/sheet through the Revit API, independent of what is visible on the monitor. Does not work in Revit Viewer: Viewer forbids project data export. viewId is optional: empty — active view. Empty filePath — file in a temporary folder, with the path returned in the response.")]
     public async Task<JsonElement> ExportViewImage(
-        [Description("Id вида/листа или точное имя вида. Пусто — активный вид.")] string? viewId = null,
-        [Description("Полный путь PNG. Пусто — временный файл.")] string? filePath = null,
-        [Description("Размер большой стороны в пикселях, по умолчанию 1600.")] int? pixelSize = null,
-        [Description("false — не заменять существующий файл.")] bool overwrite = true,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("View/sheet id or exact view name. Empty — active view.")] string? viewId = null,
+        [Description("Full PNG path. Empty — temporary file.")] string? filePath = null,
+        [Description("Size of the long side in pixels, default 1600.")] int? pixelSize = null,
+        [Description("false — do not replace an existing file.")] bool overwrite = true,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         if (await IsViewerModeActive(revitYear, processId, cancellationToken))
@@ -713,11 +961,11 @@ public sealed class RevitTools
     /// Закрывает выбранный Revit. По умолчанию без сохранения: диалог «Сохранить изменения?» дожимается ответом «Нет».
     /// </summary>
     [McpServerTool(Name = "close_revit")]
-    [Description("Закрывает выбранный Revit. По умолчанию БЕЗ сохранения: диалог «Сохранить изменения?» дожимается ответом «Нет». saveChanges=true — с сохранением. Если канал ещё жив, в ответе будет предупреждение о несохранённых правках. Узнать про правки заранее: send_code_to_revit с document.IsModified.")]
+    [Description("Closes the selected Revit instance. By default WITHOUT saving: the «Сохранить изменения?» dialog is dismissed with «Нет». saveChanges=true — save before closing. If the channel is still alive, the response includes a warning about unsaved changes. To check changes in advance, use send_code_to_revit with document.IsModified.")]
     public async Task<string> CloseRevit(
-        [Description("true — сохранить файл перед закрытием. По умолчанию false — закрыть без сохранения.")] bool saveChanges = false,
-        [Description("Год Revit, если открыто несколько.")] int? revitYear = null,
-        [Description("Номер процесса, если открыты две копии одного года.")] int? processId = null,
+        [Description("true — save the file before closing. Default false — close without saving.")] bool saveChanges = false,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         var process = FindRevitProcess(revitYear, processId, out var error);
@@ -764,10 +1012,10 @@ public sealed class RevitTools
     /// Принудительно завершает процесс Revit.
     /// </summary>
     [McpServerTool(Name = "kill_revit")]
-    [Description("Принудительно убивает процесс Revit без сохранения. Только когда канал мёртв или close_revit не сработал. Все несохранённые данные теряются.")]
+    [Description("Forcefully kills the Revit process without saving. Use only when the channel is dead or close_revit did not work. All unsaved data is lost.")]
     public string KillRevit(
-        [Description("Год Revit, если открыто несколько.")] int? revitYear = null,
-        [Description("Номер процесса, если открыты две копии одного года.")] int? processId = null)
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null)
     {
         var process = FindRevitProcess(revitYear, processId, out var error);
         if (process is null)
@@ -787,13 +1035,13 @@ public sealed class RevitTools
     /// Выполняет C# в открытом документе.
     /// </summary>
     [McpServerTool(Name = "send_code_to_revit")]
-    [Description("Тело метода C#. Доступны document, uiApplication, uiDocument. Нужен return. Мост свою транзакцию не открывает: запись в модель — только внутри своей Transaction, и document.Regenerate() тоже. В ответе value и список изменений. Длинный код передавай через codeFilePath — путь к .cs-файлу на этом компьютере. Ошибка компиляции возвращается с номером строки — исправляй и шли заново. Универсальный инструмент: чтение параметров, сбор элементов, удаление тестовых объектов (document.Delete в транзакции), статистика модели.")]
+    [Description("C# method body. document, uiApplication, and uiDocument are available. A return is required. The bridge does not open its own transaction: model writes must be inside your own Transaction, as must document.Regenerate(). The response contains value and the list of changes. Pass long code through codeFilePath — a path to a .cs file on this computer. Compilation errors are returned with line numbers — fix them and send again. General-purpose tool: reading parameters, collecting elements, deleting test objects (document.Delete in a transaction), and model statistics.")]
     public Task<JsonElement> SendCodeToRevit(
-        [Description("Код внутри метода. Должен вернуть значение.")] string? code = null,
-        [Description("Путь к .cs-файлу с кодом на этом компьютере. Если задан, имеет приоритет над code.")] string? codeFilePath = null,
-        [Description("Бюджет ожидания в секундах, 1-900. По умолчанию 180. Увеличивай для тяжёлых операций.")] int? timeoutSeconds = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Code inside the method. Must return a value.")] string? code = null,
+        [Description("Path to a .cs file with code on this computer. If set, it takes priority over code.")] string? codeFilePath = null,
+        [Description("Wait budget in seconds, 1–900. Default 180. Increase it for heavy operations.")] int? timeoutSeconds = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("send_code_to_revit", new Dictionary<string, object?>
@@ -808,13 +1056,13 @@ public sealed class RevitTools
     /// Выполняет пачку мутирующих команд модели в одной TransactionGroup: при ошибке полный откат, при успехе один undo-шаг.
     /// </summary>
     [McpServerTool(Name = "batch_execute")]
-    [Description("Пакет мутаций модели за один вызов: команды выполняются внутри общей TransactionGroup. Успех — всё схлопывается в один undo-шаг; ошибка без continueOnError — полный откат, модель остаётся чистой. До 20 подкоманд вида {tool, arguments}; допустимы batch_set_parameters, batch_create_sheets, delete_element, send_code_to_revit. ui_* запрещены (для интерфейса есть ui_batch), вложенный batch_execute запрещён. Это НЕ замена ui_batch: batch_execute для мутаций модели, ui_batch для интерфейса.")]
+    [Description("Batch of model mutations in one call: commands execute inside a shared TransactionGroup. On success everything collapses into one undo step; on error without continueOnError the whole batch rolls back and the model stays clean. Up to 20 subcommands of the form {tool, arguments}; allowed: batch_set_parameters, batch_create_sheets, delete_element, send_code_to_revit. ui_* is forbidden (use ui_batch for the interface), and nested batch_execute is forbidden. This is NOT a replacement for ui_batch: batch_execute is for model mutations, ui_batch for the interface.")]
     public Task<JsonElement> BatchExecute(
-        [Description("Подкоманды: tool + arguments.")] BatchExecuteCommand[] commands,
-        [Description("true — продолжать после ошибки подкоманды (без отката); false — откатить всё при первой ошибке.")] bool continueOnError = false,
-        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180.")] int? timeoutSeconds = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Subcommands: tool + arguments.")] BatchExecuteCommand[] commands,
+        [Description("true — continue after a subcommand error (without rollback); false — roll back everything on the first error.")] bool continueOnError = false,
+        [Description("Wait budget in seconds, 1–900. Default 180.")] int? timeoutSeconds = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("batch_execute", new Dictionary<string, object?>
@@ -829,11 +1077,11 @@ public sealed class RevitTools
     /// Сверяет финальный статус операции, для которой пришла квитанция таймаута.
     /// </summary>
     [McpServerTool(Name = "get_operation_status")]
-    [Description("Финальный статус операции по operationId из квитанции таймаута (timedOut=true). Ответы: running — ещё выполняется, спроси позже; completed — исходный ответ с result/error и changes; unknown — операция не дошла или вытеснена из журнала (200 последних). Вызывай ПЕРЕД любым повтором мутации, прерванной таймаутом.")]
+    [Description("Final operation status by operationId from a timeout receipt (timedOut=true). Responses: running — still executing, ask again later; completed — original response with result/error and changes; unknown — the operation did not arrive or was evicted from the journal (last 200). Call this BEFORE retrying any mutation interrupted by a timeout.")]
     public Task<JsonElement> GetOperationStatus(
-        [Description("operationId из квитанции таймаута.")] string operationId,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("operationId from the timeout receipt.")] string operationId,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("get_operation_status", new Dictionary<string, object?>
@@ -846,9 +1094,9 @@ public sealed class RevitTools
     /// Снимает привязку мутаций к документу.
     /// </summary>
     [McpServerTool(Name = "reset_document_pin")]
-    [Description("Мутирующие команды привязываются к документу первой записи: если пользователь переключит активный документ, запись отклоняется вместо того, чтобы уйти не туда. Вызови это, когда переключение документа намеренное — следующая мутация привяжется к новому документу.")]
+    [Description("Mutating commands are pinned to the document of the first write: if the user switches the active document, writing is rejected instead of going to the wrong place. Call this when the document switch is intentional — the next mutation will pin to the new document.")]
     public string ResetDocumentPin(
-        [Description("Номер процесса Revit. Пусто — сброс для всех копий.")] int? processId = null)
+        [Description("Revit process id. Empty — reset for all instances.")] int? processId = null)
     {
         return RevitGateway.ResetDocumentPin(processId);
     }
@@ -857,16 +1105,16 @@ public sealed class RevitTools
     /// Экспортирует виды или листы в PDF.
     /// </summary>
     [McpServerTool(Name = "export_pdf")]
-    [Description("Экспорт видов/листов в PDF через Revit API (Revit 2022+). combine=true — один общий PDF с fileName; false — по файлу на вид. outputFolder обязателен. Листы с CanBePrinted=false (шаблоны видов) вызывают ошибку — фильтруй заранее. Для всех листов разом удобнее batch_export_sheets.")]
+    [Description("Export views/sheets to PDF through the Revit API (Revit 2022+). combine=true — one combined PDF with fileName; false — one file per view. outputFolder is required. Sheets with CanBePrinted=false (view templates) cause an error — filter them in advance. batch_export_sheets is more convenient for all sheets at once.")]
     public Task<JsonElement> ExportPdf(
-        [Description("Id видов для экспорта.")] long[]? viewIds = null,
-        [Description("Id листов для экспорта.")] long[]? sheetIds = null,
-        [Description("Полный путь папки для PDF.")] string? outputFolder = null,
-        [Description("true — один объединённый PDF.")] bool combine = false,
-        [Description("Имя файла для combine=true. Пусто — имя документа.")] string? fileName = null,
-        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180 — для десятков листов ставь больше.")] int? timeoutSeconds = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Ids of views to export.")] long[]? viewIds = null,
+        [Description("Ids of sheets to export.")] long[]? sheetIds = null,
+        [Description("Full path of the PDF output folder.")] string? outputFolder = null,
+        [Description("true — one combined PDF.")] bool combine = false,
+        [Description("File name for combine=true. Empty — document name.")] string? fileName = null,
+        [Description("Wait budget in seconds, 1–900. Default 180 — use a larger value for dozens of sheets.")] int? timeoutSeconds = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("export_pdf", new Dictionary<string, object?>
@@ -884,15 +1132,15 @@ public sealed class RevitTools
     /// Экспортирует виды или листы в DWG.
     /// </summary>
     [McpServerTool(Name = "export_dwg")]
-    [Description("Экспорт видов/листов в DWG через Revit API — по файлу на вид, имена Revit формирует сам. outputFolder обязателен, в ответе список созданных файлов.")]
+    [Description("Export views/sheets to DWG through the Revit API — one file per view, with names generated by Revit. outputFolder is required; the response lists created files.")]
     public Task<JsonElement> ExportDwg(
-        [Description("Id видов для экспорта.")] long[]? viewIds = null,
-        [Description("Id листов для экспорта.")] long[]? sheetIds = null,
-        [Description("Полный путь папки для DWG.")] string? outputFolder = null,
-        [Description("Префикс имени файлов. Пусто — стандартные имена Revit.")] string? fileName = null,
-        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180.")] int? timeoutSeconds = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Ids of views to export.")] long[]? viewIds = null,
+        [Description("Ids of sheets to export.")] long[]? sheetIds = null,
+        [Description("Full path of the DWG output folder.")] string? outputFolder = null,
+        [Description("File name prefix. Empty — standard Revit names.")] string? fileName = null,
+        [Description("Wait budget in seconds, 1–900. Default 180.")] int? timeoutSeconds = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("export_dwg", new Dictionary<string, object?>
@@ -909,14 +1157,14 @@ public sealed class RevitTools
     /// Экспортирует листы документа пакетно.
     /// </summary>
     [McpServerTool(Name = "batch_export_sheets")]
-    [Description("Все листы документа (или sheetIds) одной командой. format pdf (по умолчанию, объединённый файл) или dwg. Типовой сценарий проверки плагина документации: прогнал плагин → batch_export_sheets → сверил PDF с ожиданиями. Для десятков листов увеличь timeoutSeconds.")]
+    [Description("All document sheets (or sheetIds) in one command. format pdf (default, combined file) or dwg. Typical documentation plugin verification workflow: run the plugin → batch_export_sheets → compare the PDF with expectations. Increase timeoutSeconds for dozens of sheets.")]
     public Task<JsonElement> BatchExportSheets(
-        [Description("Id листов. Пусто — все листы документа.")] long[]? sheetIds = null,
-        [Description("Полный путь папки для файлов.")] string? outputFolder = null,
-        [Description("pdf или dwg.")] string format = "pdf",
-        [Description("Бюджет ожидания в секундах, 1–900. По умолчанию 180 — для десятков листов ставь 600.")] int? timeoutSeconds = null,
-        int? revitYear = null,
-        int? processId = null,
+        [Description("Sheet ids. Empty — all sheets in the document.")] long[]? sheetIds = null,
+        [Description("Full path of the output folder for files.")] string? outputFolder = null,
+        [Description("pdf or dwg.")] string format = "pdf",
+        [Description("Wait budget in seconds, 1–900. Default 180 — use 600 for dozens of sheets.")] int? timeoutSeconds = null,
+        [Description("Revit year, if several instances are open.")] int? revitYear = null,
+        [Description("Process id, if two instances of the same year are open.")] int? processId = null,
         CancellationToken cancellationToken = default)
     {
         return Call("batch_export_sheets", new Dictionary<string, object?>
@@ -1120,6 +1368,186 @@ public sealed class RevitTools
         return result.TryGetProperty("handle", out var handle) && handle.ValueKind == JsonValueKind.String
             ? handle.GetString()
             : null;
+    }
+
+    private static bool TryReadCommandResult(
+        JsonElement response,
+        string command,
+        out JsonElement result,
+        out string? error)
+    {
+        result = default;
+        error = null;
+        if (response.ValueKind != JsonValueKind.Object)
+        {
+            error = command + " вернул ответ не в форме объекта JSON.";
+            return false;
+        }
+
+        if (response.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
+        {
+            if (response.TryGetProperty("result", out var value) && value.ValueKind == JsonValueKind.Object)
+            {
+                result = value.Clone();
+                return true;
+            }
+
+            error = command + " вернул успешный ответ без объекта result.";
+            return false;
+        }
+
+        error = response.TryGetProperty("error", out var errorValue) && errorValue.ValueKind == JsonValueKind.String
+            ? errorValue.GetString()
+            : command + " завершился без ok:true.";
+        return false;
+    }
+
+    private static int? ReadInt32(JsonElement element, params string[] names)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var name in names)
+        {
+            if (element.TryGetProperty(name, out var value) &&
+                value.ValueKind == JsonValueKind.Number &&
+                value.TryGetInt32(out var number))
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadString(JsonElement element, params string[] names)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var name in names)
+        {
+            if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                return value.GetString();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadDocumentString(JsonElement response, string name)
+    {
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("document", out var document) &&
+            document.ValueKind == JsonValueKind.Object &&
+            document.TryGetProperty(name, out var value) &&
+            value.ValueKind == JsonValueKind.String)
+        {
+            return value.GetString();
+        }
+
+        return null;
+    }
+
+    private static string? ReadDocumentPath(JsonElement response, JsonElement result)
+    {
+        foreach (var name in new[] { "documentPath", "documentPathName", "documentFullPath", "pathName" })
+        {
+            var value = ReadString(result, name);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+        }
+
+        if (response.ValueKind == JsonValueKind.Object &&
+            response.TryGetProperty("document", out var document) &&
+            document.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var name in new[] { "path", "pathName", "fullPath", "documentPath" })
+            {
+                if (document.TryGetProperty(name, out var value) &&
+                    value.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    return value.GetString();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsFullyQualifiedPath(string path)
+    {
+        try
+        {
+            return Path.IsPathFullyQualified(path.Trim());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool SameDocumentPath(string expected, string actual)
+    {
+        return string.Equals(
+            NormalizeDocumentPath(expected),
+            NormalizeDocumentPath(actual),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeDocumentPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path.Trim());
+        }
+        catch (Exception)
+        {
+            return path.Trim();
+        }
+    }
+
+    private static string EndpointYearText(int? year)
+    {
+        return year?.ToString() ?? "unknown";
+    }
+
+    private static void CollectCheckReason(
+        string status,
+        string? reason,
+        List<string> mismatchReasons,
+        List<string> unknownReasons)
+    {
+        if (reason is null)
+        {
+            return;
+        }
+
+        if (status == "mismatch")
+        {
+            mismatchReasons.Add(reason);
+        }
+        else if (status == "unknown")
+        {
+            unknownReasons.Add(reason);
+        }
+    }
+
+    private static Dictionary<string, object?> CheckResult(string status, string? reason)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["status"] = status,
+            ["reason"] = reason
+        };
     }
 
     private static JsonElement ToJsonElement(object value)

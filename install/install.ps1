@@ -151,6 +151,565 @@ $fragment = [ordered]@{
 }
 [System.IO.File]::WriteAllText($fragmentPath, (($fragment | ConvertTo-Json -Depth 6) + [Environment]::NewLine), $utf8)
 
+function ConvertFrom-McpJsonStringLiteral {
+    param([string]$Literal)
+
+    if ($Literal.Length -lt 2 -or $Literal[0] -ne [char]34 -or $Literal[$Literal.Length - 1] -ne [char]34) {
+        throw 'Invalid JSON string literal.'
+    }
+
+    $builder = New-Object System.Text.StringBuilder
+    for ($i = 1; $i -lt ($Literal.Length - 1); $i++) {
+        $ch = $Literal[$i]
+        if ($ch -ne [char]92) {
+            [void]$builder.Append($ch)
+            continue
+        }
+
+        $i++
+        if ($i -ge ($Literal.Length - 1)) {
+            throw 'Invalid JSON string escape.'
+        }
+
+        $escape = $Literal[$i]
+        if ($escape -eq [char]34 -or $escape -eq [char]92 -or $escape -eq '/') {
+            [void]$builder.Append($escape)
+        }
+        elseif ($escape -eq 'b') {
+            [void]$builder.Append([char]8)
+        }
+        elseif ($escape -eq 'f') {
+            [void]$builder.Append([char]12)
+        }
+        elseif ($escape -eq 'n') {
+            [void]$builder.Append([char]10)
+        }
+        elseif ($escape -eq 'r') {
+            [void]$builder.Append([char]13)
+        }
+        elseif ($escape -eq 't') {
+            [void]$builder.Append([char]9)
+        }
+        elseif ($escape -eq 'u') {
+            if (($i + 5) -gt ($Literal.Length - 1)) {
+                throw 'Invalid JSON Unicode escape.'
+            }
+
+            $hex = $Literal.Substring($i + 1, 4)
+            if ($hex -notmatch '^[0-9A-Fa-f]{4}$') {
+                throw 'Invalid JSON Unicode escape.'
+            }
+
+            [void]$builder.Append([char]([System.Convert]::ToInt32($hex, 16)))
+            $i += 4
+        }
+        else {
+            throw 'Invalid JSON string escape.'
+        }
+    }
+
+    return $builder.ToString()
+}
+
+function ConvertTo-McpJsonStringLiteral {
+    param([string]$Value)
+
+    if ($null -eq $Value) {
+        throw 'JSON string value cannot be null.'
+    }
+
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append([char]34)
+    foreach ($ch in $Value.ToCharArray()) {
+        $code = [int]$ch
+        if ($ch -eq [char]34 -or $ch -eq [char]92) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append($ch)
+        }
+        elseif ($code -eq 8) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('b')
+        }
+        elseif ($code -eq 9) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('t')
+        }
+        elseif ($code -eq 10) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('n')
+        }
+        elseif ($code -eq 12) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('f')
+        }
+        elseif ($code -eq 13) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('r')
+        }
+        elseif ($code -lt 32) {
+            [void]$builder.Append([char]92)
+            [void]$builder.Append('u' + $code.ToString('x4'))
+        }
+        else {
+            [void]$builder.Append($ch)
+        }
+    }
+
+    [void]$builder.Append([char]34)
+    return $builder.ToString()
+}
+
+function Skip-McpJsonWhitespace {
+    param($State)
+
+    while ($State.Position -lt $State.Length) {
+        $ch = $State.Text[$State.Position]
+        if ($ch -ne ' ' -and $ch -ne "`t" -and $ch -ne "`r" -and $ch -ne "`n") {
+            return
+        }
+
+        $State.Position += 1
+    }
+}
+
+function Read-McpJsonStringToken {
+    param($State)
+
+    if ($State.Position -ge $State.Length -or $State.Text[$State.Position] -ne [char]34) {
+        throw "Expected JSON string at offset $($State.Position)."
+    }
+
+    $State.Position += 1
+    while ($State.Position -lt $State.Length) {
+        $ch = $State.Text[$State.Position]
+        if ($ch -eq [char]34) {
+            $State.Position += 1
+            return
+        }
+
+        if ($ch -eq [char]92) {
+            $State.Position += 1
+            if ($State.Position -ge $State.Length) {
+                throw 'Unterminated JSON string escape.'
+            }
+
+            $escape = $State.Text[$State.Position]
+            if ($escape -eq [char]34 -or $escape -eq [char]92 -or $escape -eq '/' -or $escape -eq 'b' -or $escape -eq 'f' -or $escape -eq 'n' -or $escape -eq 'r' -or $escape -eq 't') {
+                $State.Position += 1
+            }
+            elseif ($escape -eq 'u') {
+                if (($State.Position + 4) -ge $State.Length) {
+                    throw 'Invalid JSON Unicode escape.'
+                }
+
+                for ($i = $State.Position + 1; $i -le ($State.Position + 4); $i++) {
+                    $digit = [int]$State.Text[$i]
+                    $isHex = (($digit -ge 48 -and $digit -le 57) -or ($digit -ge 65 -and $digit -le 70) -or ($digit -ge 97 -and $digit -le 102))
+                    if (-not $isHex) {
+                        throw 'Invalid JSON Unicode escape.'
+                    }
+                }
+
+                $State.Position += 5
+            }
+            else {
+                throw 'Invalid JSON string escape.'
+            }
+        }
+        elseif ([int]$ch -lt 32) {
+            throw 'Unescaped control character in JSON string.'
+        }
+        else {
+            $State.Position += 1
+        }
+    }
+
+    throw 'Unterminated JSON string.'
+}
+
+function Read-McpJsonNumberToken {
+    param($State)
+
+    if ($State.Text[$State.Position] -eq '-') {
+        $State.Position += 1
+        if ($State.Position -ge $State.Length) {
+            throw 'Invalid JSON number.'
+        }
+    }
+
+    if ($State.Text[$State.Position] -eq '0') {
+        $State.Position += 1
+        if ($State.Position -lt $State.Length -and $State.Text[$State.Position] -ge '0' -and $State.Text[$State.Position] -le '9') {
+            throw 'Invalid JSON number with leading zero.'
+        }
+    }
+    elseif ($State.Text[$State.Position] -ge '1' -and $State.Text[$State.Position] -le '9') {
+        $State.Position += 1
+        while ($State.Position -lt $State.Length -and $State.Text[$State.Position] -ge '0' -and $State.Text[$State.Position] -le '9') {
+            $State.Position += 1
+        }
+    }
+    else {
+        throw 'Invalid JSON number.'
+    }
+
+    if ($State.Position -lt $State.Length -and $State.Text[$State.Position] -eq '.') {
+        $State.Position += 1
+        if ($State.Position -ge $State.Length -or $State.Text[$State.Position] -lt '0' -or $State.Text[$State.Position] -gt '9') {
+            throw 'Invalid JSON number fraction.'
+        }
+
+        while ($State.Position -lt $State.Length -and $State.Text[$State.Position] -ge '0' -and $State.Text[$State.Position] -le '9') {
+            $State.Position += 1
+        }
+    }
+
+    if ($State.Position -lt $State.Length -and ($State.Text[$State.Position] -eq 'e' -or $State.Text[$State.Position] -eq 'E')) {
+        $State.Position += 1
+        if ($State.Position -lt $State.Length -and ($State.Text[$State.Position] -eq '+' -or $State.Text[$State.Position] -eq '-')) {
+            $State.Position += 1
+        }
+
+        if ($State.Position -ge $State.Length -or $State.Text[$State.Position] -lt '0' -or $State.Text[$State.Position] -gt '9') {
+            throw 'Invalid JSON number exponent.'
+        }
+
+        while ($State.Position -lt $State.Length -and $State.Text[$State.Position] -ge '0' -and $State.Text[$State.Position] -le '9') {
+            $State.Position += 1
+        }
+    }
+}
+
+function Read-McpJsonValue {
+    param(
+        $State,
+        [int]$Depth
+    )
+
+    if ($Depth -gt 256) {
+        throw "JSON nesting deeper than 256 levels is unsupported at offset $($State.Position)."
+    }
+
+    Skip-McpJsonWhitespace -State $State
+    if ($State.Position -ge $State.Length) {
+        throw 'Expected JSON value at end of input.'
+    }
+
+    $start = $State.Position
+    $ch = $State.Text[$State.Position]
+    if ($ch -eq '{') {
+        $State.Position += 1
+        Skip-McpJsonWhitespace -State $State
+        $collectMembers = $Depth -le 2
+        $members = New-Object System.Collections.ArrayList
+        $seen = New-Object 'System.Collections.Generic.Dictionary[string,bool]'
+
+        if ($State.Position -lt $State.Length -and $State.Text[$State.Position] -eq '}') {
+            $State.Position += 1
+            $memberArray = $null
+            if ($collectMembers) {
+                $memberArray = $members.ToArray()
+            }
+
+            return [pscustomobject]@{ Type = 'object'; Start = $start; End = $State.Position; Members = $memberArray }
+        }
+
+        while ($true) {
+            if ($State.Position -ge $State.Length) {
+                throw 'Unterminated JSON object.'
+            }
+
+            if ($State.Text[$State.Position] -ne [char]34) {
+                throw "Expected JSON object key at offset $($State.Position)."
+            }
+
+            $nameStart = $State.Position
+            Read-McpJsonStringToken -State $State
+            $nameEnd = $State.Position
+            $name = ConvertFrom-McpJsonStringLiteral -Literal $State.Text.Substring($nameStart, $nameEnd - $nameStart)
+            if ($seen.ContainsKey($name)) {
+                throw "Duplicate JSON object key '$name'."
+            }
+
+            [void]$seen.Add($name, $true)
+            Skip-McpJsonWhitespace -State $State
+            if ($State.Position -ge $State.Length -or $State.Text[$State.Position] -ne ':') {
+                throw "Expected ':' after JSON object key at offset $($State.Position)."
+            }
+
+            $State.Position += 1
+            $value = Read-McpJsonValue -State $State -Depth ($Depth + 1)
+            if ($collectMembers) {
+                [void]$members.Add([pscustomobject]@{
+                    Name = $name
+                    NameStart = $nameStart
+                    NameEnd = $nameEnd
+                    ValueStart = $value.Start
+                    ValueEnd = $value.End
+                    Value = $value
+                })
+            }
+
+            Skip-McpJsonWhitespace -State $State
+            if ($State.Position -ge $State.Length) {
+                throw 'Unterminated JSON object.'
+            }
+
+            if ($State.Text[$State.Position] -eq ',') {
+                $State.Position += 1
+                Skip-McpJsonWhitespace -State $State
+                continue
+            }
+
+            if ($State.Text[$State.Position] -eq '}') {
+                $State.Position += 1
+                $memberArray = $null
+                if ($collectMembers) {
+                    $memberArray = $members.ToArray()
+                }
+
+                return [pscustomobject]@{ Type = 'object'; Start = $start; End = $State.Position; Members = $memberArray }
+            }
+
+            throw "Expected ',' or '}' in JSON object at offset $($State.Position)."
+        }
+    }
+    elseif ($ch -eq '[') {
+        $State.Position += 1
+        Skip-McpJsonWhitespace -State $State
+        if ($State.Position -lt $State.Length -and $State.Text[$State.Position] -eq ']') {
+            $State.Position += 1
+            return [pscustomobject]@{ Type = 'array'; Start = $start; End = $State.Position; Members = $null }
+        }
+
+        while ($true) {
+            $item = Read-McpJsonValue -State $State -Depth ($Depth + 1)
+            Skip-McpJsonWhitespace -State $State
+            if ($State.Position -ge $State.Length) {
+                throw 'Unterminated JSON array.'
+            }
+
+            if ($State.Text[$State.Position] -eq ',') {
+                $State.Position += 1
+                continue
+            }
+
+            if ($State.Text[$State.Position] -eq ']') {
+                $State.Position += 1
+                return [pscustomobject]@{ Type = 'array'; Start = $start; End = $State.Position; Members = $null }
+            }
+
+            throw "Expected ',' or ']' in JSON array at offset $($State.Position)."
+        }
+    }
+    elseif ($ch -eq [char]34) {
+        Read-McpJsonStringToken -State $State
+        return [pscustomobject]@{ Type = 'string'; Start = $start; End = $State.Position; Members = $null }
+    }
+    elseif ($ch -eq 't') {
+        if (($State.Position + 4) -gt $State.Length -or $State.Text.Substring($State.Position, 4) -ne 'true') {
+            throw "Invalid JSON literal at offset $($State.Position)."
+        }
+
+        $State.Position += 4
+        return [pscustomobject]@{ Type = 'boolean'; Start = $start; End = $State.Position; Members = $null }
+    }
+    elseif ($ch -eq 'f') {
+        if (($State.Position + 5) -gt $State.Length -or $State.Text.Substring($State.Position, 5) -ne 'false') {
+            throw "Invalid JSON literal at offset $($State.Position)."
+        }
+
+        $State.Position += 5
+        return [pscustomobject]@{ Type = 'boolean'; Start = $start; End = $State.Position; Members = $null }
+    }
+    elseif ($ch -eq 'n') {
+        if (($State.Position + 4) -gt $State.Length -or $State.Text.Substring($State.Position, 4) -ne 'null') {
+            throw "Invalid JSON literal at offset $($State.Position)."
+        }
+
+        $State.Position += 4
+        return [pscustomobject]@{ Type = 'null'; Start = $start; End = $State.Position; Members = $null }
+    }
+    elseif ($ch -eq '-' -or ($ch -ge '0' -and $ch -le '9')) {
+        Read-McpJsonNumberToken -State $State
+        return [pscustomobject]@{ Type = 'number'; Start = $start; End = $State.Position; Members = $null }
+    }
+
+    throw "Unexpected JSON character at offset $($State.Position)."
+}
+
+function Read-McpJsonDocument {
+    param([string]$Text)
+
+    $state = [pscustomobject]@{
+        Text = $Text
+        Length = $Text.Length
+        Position = 0
+    }
+    $root = Read-McpJsonValue -State $state -Depth 0
+    Skip-McpJsonWhitespace -State $state
+    if ($state.Position -ne $state.Length) {
+        throw "Unexpected data after JSON document at offset $($state.Position)."
+    }
+
+    return $root
+}
+
+function Get-McpJsonObjectMember {
+    param(
+        $ObjectNode,
+        [string]$Name
+    )
+
+    foreach ($member in @($ObjectNode.Members)) {
+        if ([string]::Equals($member.Name, $Name, [System.StringComparison]::Ordinal)) {
+            return $member
+        }
+    }
+
+    return $null
+}
+
+function Set-McpJsonObjectMemberText {
+    param(
+        [string]$Text,
+        $ObjectNode,
+        [string]$MemberName,
+        [string]$MemberValueJson
+    )
+
+    if ($ObjectNode.Type -ne 'object') {
+        throw 'Internal JSON merge error: expected an object node.'
+    }
+
+    $member = Get-McpJsonObjectMember -ObjectNode $ObjectNode -Name $MemberName
+    if ($null -ne $member) {
+        return $Text.Substring($ObjectNode.Start, $member.ValueStart - $ObjectNode.Start) + $MemberValueJson + $Text.Substring($member.ValueEnd, $ObjectNode.End - $member.ValueEnd)
+    }
+
+    $memberCount = 0
+    if ($null -ne $ObjectNode.Members) {
+        $memberCount = @($ObjectNode.Members).Count
+    }
+
+    $insertion = (ConvertTo-McpJsonStringLiteral -Value $MemberName) + ':' + $MemberValueJson
+    if ($memberCount -gt 0) {
+        $insertion = ',' + $insertion
+    }
+
+    $closeIndex = $ObjectNode.End - 1
+    return $Text.Substring($ObjectNode.Start, $closeIndex - $ObjectNode.Start) + $insertion + $Text.Substring($closeIndex, $ObjectNode.End - $closeIndex)
+}
+
+function Test-McpJsonBytesEqual {
+    param(
+        [byte[]]$Left,
+        [byte[]]$Right
+    )
+
+    if ($null -eq $Left -or $null -eq $Right) {
+        return ($null -eq $Left -and $null -eq $Right)
+    }
+
+    if ($Left.Length -ne $Right.Length) {
+        return $false
+    }
+
+    for ($i = 0; $i -lt $Left.Length; $i++) {
+        if ($Left[$i] -ne $Right[$i]) {
+            return $false
+        }
+    }
+
+    return $true
+}
+
+function ConvertFrom-McpJsonFileBytes {
+    param([byte[]]$Bytes)
+
+    $offset = 0
+    if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) {
+        $offset = 3
+    }
+
+    $encoding = New-Object System.Text.UTF8Encoding -ArgumentList @($false, $true)
+    try {
+        $text = $encoding.GetString($Bytes, $offset, $Bytes.Length - $offset)
+    }
+    catch {
+        throw 'The JSON config is not valid UTF-8.'
+    }
+
+    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) {
+        $text = $text.Substring(1)
+    }
+
+    return $text
+}
+
+function Write-McpJsonFileAtomically {
+    param(
+        [string]$Path,
+        [string]$Text,
+        [byte[]]$OriginalBytes,
+        [bool]$OriginalExisted
+    )
+
+    $directory = Split-Path -Parent $Path
+    $fileName = Split-Path -Leaf $Path
+    $temporaryPath = Join-Path $directory ($fileName + '.tmp-' + [System.Guid]::NewGuid().ToString('N'))
+    $encoding = New-Object System.Text.UTF8Encoding -ArgumentList @($false)
+
+    try {
+        [System.IO.File]::WriteAllText($temporaryPath, $Text, $encoding)
+        if ($OriginalExisted) {
+            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+                throw "The config changed while it was being merged. The original file was not overwritten: $Path"
+            }
+
+            $currentBytes = [System.IO.File]::ReadAllBytes($Path)
+            if (-not (Test-McpJsonBytesEqual -Left $currentBytes -Right $OriginalBytes)) {
+                throw "The config changed while it was being merged. The original file was not overwritten: $Path"
+            }
+
+            try {
+                [System.IO.File]::Replace($temporaryPath, $Path, [NullString]::Value)
+            }
+            catch {
+                throw "Could not atomically replace $Path. The original file is unchanged. $($_.Exception.Message)"
+            }
+        }
+        else {
+            if (Test-Path -LiteralPath $Path) {
+                throw "The config was created while it was being merged. The existing file was not overwritten: $Path"
+            }
+
+            [System.IO.File]::Move($temporaryPath, $Path)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryPath -PathType Leaf) {
+            Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Get-McpJsonMergeMutex {
+    param([string]$Path)
+
+    $fullPath = [System.IO.Path]::GetFullPath($Path).ToLowerInvariant()
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($fullPath))
+    }
+    finally {
+        $sha256.Dispose()
+    }
+
+    $hash = [System.BitConverter]::ToString($hashBytes).Replace('-', '')
+    return New-Object System.Threading.Mutex -ArgumentList @($false, ('Local\NeuroRevitMcpJsonMerge-' + $hash))
+}
+
 function Merge-McpJsonConfig {
     param(
         [string]$Path,
@@ -162,28 +721,82 @@ function Merge-McpJsonConfig {
         New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
     }
 
-    $servers = [ordered]@{}
-    if (Test-Path -LiteralPath $Path) {
-        $raw = [System.IO.File]::ReadAllText($Path)
-        if (-not [string]::IsNullOrWhiteSpace($raw)) {
+    $mutex = Get-McpJsonMergeMutex -Path $Path
+    $mutexHeld = $false
+    try {
+        try {
+            [void]$mutex.WaitOne()
+        }
+        catch [System.Threading.AbandonedMutexException] {
+        }
+        $mutexHeld = $true
+
+        $existed = Test-Path -LiteralPath $Path -PathType Leaf
+        $originalBytes = $null
+        $commandJson = ConvertTo-McpJsonStringLiteral -Value $ExePath
+        if (-not $existed) {
+            if (Test-Path -LiteralPath $Path) {
+                throw "The config path exists but is not a file. The file is unchanged: $Path"
+            }
+
+            $serverJson = '{"command":' + $commandJson + '}'
+            $mcpJson = '{"neuro-revit":' + $serverJson + '}'
+            $newText = '{"mcpServers":' + $mcpJson + '}' + [Environment]::NewLine
+        }
+        else {
             try {
-                $parsed = $raw | ConvertFrom-Json
+                $originalBytes = [System.IO.File]::ReadAllBytes($Path)
+                $raw = ConvertFrom-McpJsonFileBytes -Bytes $originalBytes
+                $root = Read-McpJsonDocument -Text $raw
             }
             catch {
-                throw "Cannot read $Path. The file is unchanged."
+                throw "Cannot read or parse $Path as supported UTF-8 JSON. The file is unchanged. $($_.Exception.Message)"
             }
 
-            if ($parsed.mcpServers) {
-                foreach ($property in $parsed.mcpServers.PSObject.Properties) {
-                    $servers[$property.Name] = $property.Value
+            if ($root.Type -ne 'object') {
+                throw "The root of $Path is not a JSON object. The file is unchanged."
+            }
+
+            $mcpMember = Get-McpJsonObjectMember -ObjectNode $root -Name 'mcpServers'
+            if ($null -eq $mcpMember) {
+                $serverJson = '{"command":' + $commandJson + '}'
+                $mcpJson = '{"neuro-revit":' + $serverJson + '}'
+            }
+            else {
+                $mcpNode = $mcpMember.Value
+                if ($mcpNode.Type -ne 'object') {
+                    throw "The mcpServers value in $Path is not a JSON object. The file is unchanged."
                 }
-            }
-        }
-    }
 
-    $servers['neuro-revit'] = [pscustomobject]@{ command = $ExePath }
-    $merged = [pscustomobject]@{ mcpServers = [pscustomobject]$servers }
-    [System.IO.File]::WriteAllText($Path, (($merged | ConvertTo-Json -Depth 8) + [Environment]::NewLine), $utf8)
+                $serverMember = Get-McpJsonObjectMember -ObjectNode $mcpNode -Name 'neuro-revit'
+                if ($null -eq $serverMember) {
+                    $serverJson = '{"command":' + $commandJson + '}'
+                }
+                else {
+                    $serverNode = $serverMember.Value
+                    if ($serverNode.Type -ne 'object') {
+                        throw "The neuro-revit value in $Path is not a JSON object; replacing it could lose data. The file is unchanged."
+                    }
+
+                    $serverJson = Set-McpJsonObjectMemberText -Text $raw -ObjectNode $serverNode -MemberName 'command' -MemberValueJson $commandJson
+                }
+
+                $mcpJson = Set-McpJsonObjectMemberText -Text $raw -ObjectNode $mcpNode -MemberName 'neuro-revit' -MemberValueJson $serverJson
+            }
+
+            $rootJson = Set-McpJsonObjectMemberText -Text $raw -ObjectNode $root -MemberName 'mcpServers' -MemberValueJson $mcpJson
+            $newText = $raw.Substring(0, $root.Start) + $rootJson + $raw.Substring($root.End)
+        }
+
+        Write-McpJsonFileAtomically -Path $Path -Text $newText -OriginalBytes $originalBytes -OriginalExisted $existed
+    }
+    finally {
+        if ($mutexHeld) {
+            $mutex.ReleaseMutex()
+        }
+
+        $mutex.Dispose()
+    }
 }
 
 function Merge-CodexTomlConfig {
@@ -244,9 +857,13 @@ function Merge-CodexTomlConfig {
             $lines[$commandIndex] = $commandLine
         }
         else {
-            $before = $lines[0..$headerIndex]
-            $after = $lines[($headerIndex + 1)..($lines.Count - 1)]
-            $lines = @($before) + @($commandLine) + @($after)
+            $before = @($lines[0..$headerIndex])
+            $after = @()
+            if (($headerIndex + 1) -lt $lines.Count) {
+                $after = @($lines[($headerIndex + 1)..($lines.Count - 1)])
+            }
+
+            $lines = $before + @($commandLine) + $after
         }
     }
 

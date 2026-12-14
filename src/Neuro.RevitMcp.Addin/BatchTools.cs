@@ -176,8 +176,9 @@ namespace Neuro.RevitMcp
             try
             {
                 bool written;
-                if (row.UseValueString)
+                if (row.UseValueString && parameter.StorageType != StorageType.String)
                 {
+                    // [ai-assisted] SetValueString only parses measurable values; for String storage it always returns false
                     written = parameter.SetValueString(row.Value);
                 }
                 else

@@ -3,6 +3,8 @@
   <PropertyGroup>
     <AssemblyName>Neuro.RevitMcp</AssemblyName>
     <RootNamespace>Neuro.RevitMcp</RootNamespace>
+    <!-- [ai-assisted] explicit version: get_bridge_info reports it, stale per-year deploys become visible -->
+    <Version>1.4.1</Version>
     <Configurations>Debug.R20;Debug.R21;Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;Debug.R27</Configurations>
     <Configurations>$(Configurations);Release.R20;Release.R21;Release.R22;Release.R23;Release.R24;Release.R25;Release.R26;Release.R27</Configurations>
     <DeployAddin>true</DeployAddin>

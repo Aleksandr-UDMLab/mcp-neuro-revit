@@ -41,7 +41,7 @@ public static class RevitCatalog
                     Token = root.TryGetProperty("token", out var token) ? token.GetString() : null
                 };
             }
-            catch (Exception exception) when (exception is JsonException or IOException or KeyNotFoundException)
+            catch (Exception exception) when (exception is JsonException or IOException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
                 continue;
             }

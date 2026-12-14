@@ -17,11 +17,17 @@ public static class RevitLauncher
         string? modelPath,
         bool forceNewInstance = false,
         bool autoCloseStartupDialogs = true,
-        bool viewer = false)
+        bool viewer = false,
+        int startupTimeoutSeconds = 120)
     {
         if (year < 2020 || year > 2027)
         {
             return "Год Revit должен быть от 2020 до 2027.";
+        }
+
+        if (startupTimeoutSeconds is < 1 or > 900)
+        {
+            return "startupTimeoutSeconds должен быть в диапазоне 1–900.";
         }
 
         if (!forceNewInstance && RevitCatalog.Alive().Any(endpoint => endpoint.Year == year))
@@ -59,20 +65,36 @@ public static class RevitLauncher
         {
             FileName = executable,
             Arguments = arguments,
-            UseShellExecute = false
+            UseShellExecute = true
         });
         if (process is null)
         {
             return "Не удалось запустить Revit " + year + ".";
         }
 
+        try
+        {
+            StartupTracker.RegisterLaunch(
+                process.Id,
+                process.StartTime.ToUniversalTime(),
+                year,
+                modelPath,
+                viewer,
+                autoCloseStartupDialogs,
+                startupTimeoutSeconds);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+        }
+
         if (autoCloseStartupDialogs)
         {
-            StartupDialogCloser.Begin(process.Id, closeViewerWarning: viewer);
+            StartupDialogCloser.Begin(process.Id, TimeSpan.FromSeconds(startupTimeoutSeconds), closeViewerWarning: viewer);
         }
 
         var mode = viewer ? "Revit Viewer" : "полный Revit";
-        return "Запущен " + mode + " " + year + ", процесс " + process.Id + ". Режим взят из сохранённой настройки. Проверяй list_revit_instances.";
+        return "Запущен " + mode + " " + year + ", процесс " + process.Id +
+               ". Режим взят из сохранённой настройки. Статус смотри через get_startup_status или wait_until_ready с этим processId.";
     }
 
     private static bool YearIsRunning(int year)

@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Neuro Revit MCP architecture and workflow</title>
+  <desc id="desc">An MCP client connects to the Neuro Revit MCP server through stdio. The server selects a Revit process and sends token-authenticated JSON commands over loopback TCP to the Revit add-in. The add-in uses the Revit API and UI Automation inside Autodesk Revit. Safety lanes show explicit context checks, bounded mutations, and diagnostic evidence.</desc>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#182941"/>
+      <stop offset="1" stop-color="#111b2d"/>
+    </linearGradient>
+    <linearGradient id="cyanGlow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38d5ff" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#38d5ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#38d5ff" stop-opacity="0"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#55dcf6"/>
+    </marker>
+    <style>
+      .bg { fill: #0d1526; }
+      .grid { stroke: #1b2a42; stroke-width: 1; opacity: .45; }
+      .title { fill: #f5f8fc; font: 700 28px "Segoe UI", Arial, sans-serif; letter-spacing: .2px; }
+      .subtitle { fill: #a9b8ce; font: 400 14px "Segoe UI", Arial, sans-serif; }
+      .card { fill: url(#panel); stroke: #2c415e; stroke-width: 1.2; }
+      .card-title { fill: #f3f7fc; font: 700 15px "Segoe UI", Arial, sans-serif; letter-spacing: .3px; }
+      .card-text { fill: #aebbd0; font: 400 11.5px "Segoe UI", Arial, sans-serif; }
+      .card-small { fill: #7f90aa; font: 400 10.5px "Segoe UI", Arial, sans-serif; }
+      .lane-label { fill: #c8f3ff; font: 700 10px "Segoe UI", Arial, sans-serif; letter-spacing: .8px; }
+      .lane-pill { fill: #102638; stroke: #2cc7e8; stroke-width: .8; opacity: .96; }
+      .arrow { stroke: #55dcf6; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+      .icon-stroke { stroke: #67e2f8; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .icon-fill { fill: #14384a; stroke: #67e2f8; stroke-width: 1.4; }
+      .amber { stroke: #f2b866; }
+      .amber-fill { fill: #3d2d18; stroke: #f2b866; }
+      .strip { fill: #101b2d; stroke: #263a55; stroke-width: 1; }
+      .strip-title { fill: #edf5fc; font: 700 14px "Segoe UI", Arial, sans-serif; }
+      .strip-text { fill: #acbacd; font: 400 11px "Segoe UI", Arial, sans-serif; }
+      .strip-strong { fill: #d9f7ff; font: 700 11px "Segoe UI", Arial, sans-serif; }
+      .capsule { fill: #14253a; stroke: #304a6b; stroke-width: .9; }
+      .foot { fill: #7f90aa; font: 400 10.5px "Segoe UI", Arial, sans-serif; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1200" height="560"/>
+  <g opacity="0.65">
+    <path class="grid" d="M80 0V560M240 0V560M400 0V560M560 0V560M720 0V560M880 0V560M1040 0V560"/>
+    <path class="grid" d="M0 112H1200M0 224H1200M0 336H1200M0 448H1200"/>
+  </g>
+  <rect x="0" y="0" width="1200" height="2" fill="url(#cyanGlow)"/>
+
+  <text class="title" x="48" y="55">Neuro Revit MCP</text>
+  <text class="subtitle" x="48" y="84">Local, token-checked automation between an MCP host and a live Autodesk Revit process</text>
+
+  <g>
+    <rect class="card" x="48" y="132" width="170" height="190" rx="18"/>
+    <text class="card-title" x="72" y="166">MCP</text>
+    <text class="card-title" x="72" y="184">CLIENT</text>
+    <text class="card-text" x="72" y="236">Cursor, Devin, Codex</text>
+    <text class="card-text" x="72" y="256">or another MCP host</text>
+    <text class="card-small" x="72" y="292">asks for tools and</text>
+    <text class="card-small" x="72" y="308">receives structured JSON</text>
+    <g transform="translate(158 148)">
+      <rect class="icon-fill" x="0" y="0" width="42" height="34" rx="7"/>
+      <path class="icon-stroke" d="M9 12l7 5-7 5M20 25h11"/>
+    </g>
+  </g>
+
+  <g>
+    <rect class="card" x="304" y="132" width="220" height="190" rx="18"/>
+    <text class="card-title" x="328" y="166">MCP SERVER</text>
+    <text class="card-text" x="328" y="236">discovers live instances</text>
+    <text class="card-text" x="328" y="256">selects year or exact PID</text>
+    <text class="card-text" x="328" y="276">tracks timeouts and pins</text>
+    <text class="card-small" x="328" y="308">local stdio process</text>
+    <g transform="translate(458 145)">
+      <rect class="icon-fill" x="0" y="4" width="48" height="12" rx="3"/>
+      <rect class="icon-fill" x="0" y="21" width="48" height="12" rx="3"/>
+      <rect class="icon-fill" x="0" y="38" width="48" height="12" rx="3"/>
+      <circle cx="9" cy="10" r="2.4" fill="#67e2f8"/>
+      <circle cx="9" cy="27" r="2.4" fill="#67e2f8"/>
+      <circle cx="9" cy="44" r="2.4" fill="#f2b866"/>
+    </g>
+  </g>
+
+  <g>
+    <rect class="card" x="630" y="132" width="230" height="190" rx="18"/>
+    <text class="card-title" x="654" y="166">REVIT ADD-IN</text>
+    <text class="card-text" x="654" y="236">opens with Revit startup</text>
+    <text class="card-text" x="654" y="256">validates an instance token</text>
+    <text class="card-text" x="654" y="276">queues work on safe threads</text>
+    <text class="card-small" x="654" y="308">loopback JSON lines only</text>
+    <g transform="translate(794 146)">
+      <path class="icon-fill" d="M10 8h22v16h-8v10h-14V24h-8V8z"/>
+      <path class="icon-stroke" d="M4 16h6M34 16h6M17 34v8M17 42h12"/>
+    </g>
+  </g>
+
+  <g>
+    <rect class="card" x="974" y="132" width="178" height="190" rx="18"/>
+    <text class="card-title" x="998" y="166">AUTODESK</text>
+    <text class="card-title" x="998" y="184">REVIT</text>
+    <text class="card-text" x="998" y="236">model, documents,</text>
+    <text class="card-text" x="998" y="256">views and WPF plugin</text>
+    <text class="card-text" x="998" y="276">windows</text>
+    <text class="card-small" x="998" y="308">2020–2027 on Windows</text>
+    <g transform="translate(1094 145)">
+      <path class="icon-fill" d="M20 2l22 12v24L20 50-2 38V14L20 2z" transform="scale(.82)"/>
+      <path class="icon-stroke" d="M16 12v20M16 12l18 10M16 12L-2 22M16 32l18-10M16 32L-2 22" transform="scale(.82)"/>
+    </g>
+  </g>
+
+  <rect class="lane-pill" x="228" y="190" width="66" height="24" rx="12"/>
+  <text class="lane-label" x="261" y="206" text-anchor="middle">STDIO</text>
+  <path class="arrow" d="M218 229H296"/>
+
+  <rect class="lane-pill" x="535" y="190" width="84" height="24" rx="12"/>
+  <text class="lane-label" x="577" y="206" text-anchor="middle">127.0.0.1</text>
+  <path class="arrow" d="M524 229H622"/>
+  <g transform="translate(568 220)">
+    <rect class="amber-fill" x="0" y="8" width="17" height="14" rx="3"/>
+    <path class="icon-stroke amber" d="M4 8V5a4.5 4.5 0 019 0v3"/>
+    <circle cx="8.5" cy="15" r="1.7" fill="#f2b866"/>
+  </g>
+
+  <rect class="lane-pill" x="875" y="190" width="82" height="24" rx="12"/>
+  <text class="lane-label" x="916" y="206" text-anchor="middle">REVIT API</text>
+  <path class="arrow" d="M860 229H966"/>
+
+  <rect class="strip" x="48" y="360" width="1104" height="142" rx="20"/>
+  <text class="strip-title" x="72" y="392">Workflow guardrails</text>
+  <text class="strip-text" x="944" y="392" text-anchor="end">designed for repeatable local automation</text>
+
+  <g>
+    <rect class="capsule" x="72" y="416" width="320" height="62" rx="14"/>
+    <circle cx="96" cy="447" r="13" fill="#14384a" stroke="#67e2f8" stroke-width="1.4"/>
+    <path class="icon-stroke" d="M91 447l4 4 8-9"/>
+    <text class="strip-strong" x="118" y="440">Fail-closed targeting</text>
+    <text class="strip-text" x="118" y="459">PID + runtime year + full document path</text>
+  </g>
+
+  <g>
+    <rect class="capsule" x="440" y="416" width="320" height="62" rx="14"/>
+    <circle cx="464" cy="447" r="13" fill="#3d2d18" stroke="#f2b866" stroke-width="1.4"/>
+    <path class="icon-stroke amber" d="M458 447h12M464 441v12M459 437l10 20" opacity=".95"/>
+    <text class="strip-strong" x="486" y="440">Bounded mutations</text>
+    <text class="strip-text" x="486" y="459">dry runs, batch rollback, operation receipts</text>
+  </g>
+
+  <g>
+    <rect class="capsule" x="808" y="416" width="320" height="62" rx="14"/>
+    <circle cx="832" cy="447" r="13" fill="#14384a" stroke="#67e2f8" stroke-width="1.4"/>
+    <path class="icon-stroke" d="M826 444h12M826 449h9M826 454h12"/>
+    <text class="strip-strong" x="854" y="440">Evidence before action</text>
+    <text class="strip-text" x="854" y="459">startup state, dialogs, journals, model diffs</text>
+  </g>
+
+  <text class="foot" x="48" y="536">The network path never leaves the loopback interface. Each Revit process owns a random channel token stored in its instance file.</text>
+  <text class="foot" x="1152" y="536" text-anchor="end">v1.4.2</text>
+</svg>

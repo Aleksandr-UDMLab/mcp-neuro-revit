@@ -18,16 +18,27 @@ namespace Neuro.RevitMcp
         public static JsonValue BridgeInfo(UIApplication application = null)
         {
             var capabilities = JsonValue.Array();
-            foreach (var capability in new[]
-                     {
-                         "model.read",
-                         "model.warnings",
-                         "model.batch-set-parameters",
-                         "model.batch-create-sheets",
-                         "model.export-view-image",
-                         "ui.automation",
-                         "code.execute"
-                     })
+            var capabilityList = new List<string>
+            {
+                "model.read",
+                "model.warnings",
+                "model.inspect",
+                "model.query",
+                "model.snapshot-diff",
+                "addins.inspect",
+                "model.batch-set-parameters",
+                "model.batch-create-sheets",
+                "model.batch-execute",
+                "model.export-view-image",
+                "model.export-dwg",
+                "ui.automation",
+                "code.execute"
+            };
+#if REVIT2022_OR_GREATER
+            // [ai-assisted] PDF export exists in the Revit API only since 2022, the list must match the real build
+            capabilityList.Add("model.export-pdf");
+#endif
+            foreach (var capability in capabilityList)
             {
                 capabilities.Add(JsonValue.String(capability));
             }
@@ -52,11 +63,17 @@ namespace Neuro.RevitMcp
             var view = uiDocument.ActiveView;
             var body = JsonValue.Object();
             body.Set("documentTitle", JsonValue.String(uiDocument.Document.Title ?? string.Empty));
+            body.Set("documentPath", JsonValue.String(uiDocument.Document.PathName ?? string.Empty));
             body.Set("id", JsonValue.String(ElementIds.ToNumber(view.Id).ToString()));
             body.Set("name", JsonValue.String(view.Name ?? string.Empty));
             body.Set("viewType", JsonValue.String(view.ViewType.ToString()));
             body.Set("scale", JsonValue.FromNumber(view.Scale));
             body.Set("year", JsonValue.FromNumber(RevitYear.Value));
+            if (int.TryParse(application.Application.VersionNumber, out var runtimeYear))
+            {
+                body.Set("runtimeYear", JsonValue.FromNumber(runtimeYear));
+            }
+
             body.Set("processId", JsonValue.FromNumber(System.Diagnostics.Process.GetCurrentProcess().Id));
             return body;
         }

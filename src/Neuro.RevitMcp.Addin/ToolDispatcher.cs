@@ -139,6 +139,16 @@ namespace Neuro.RevitMcp
                     return ReadTools.StoredData(application, arguments);
                 case "get_model_warnings":
                     return ReadTools.Warnings(application, arguments);
+                case "inspect_element":
+                    return ModelInspectionTools.InspectElement(application, arguments);
+                case "query_elements":
+                    return ModelInspectionTools.QueryElements(application, arguments);
+                case "model_snapshot":
+                    return ModelSnapshots.Capture(application, arguments);
+                case "model_diff":
+                    return ModelSnapshots.Diff(application, arguments);
+                case "get_loaded_addins":
+                    return ModelInspectionTools.LoadedAddins(application, arguments);
                 case "export_view_image":
                     return ReadTools.ExportViewImage(application, arguments);
                 case "export_pdf":

@@ -80,8 +80,27 @@ namespace Neuro.RevitMcp
                         }
 
                         var result = ToolDispatcher.DispatchCommand(application, document, tool, subArguments);
-                        row.Set("ok", JsonValue.FromBoolean(true));
                         row.Set("result", result);
+
+                        // [ai-assisted] row errors inside a batch tool count as command failure: partial writes must roll back
+                        var innerErrors = result?.GetDouble("errorCount");
+                        if (innerErrors is > 0)
+                        {
+                            row.Set("ok", JsonValue.FromBoolean(false));
+                            row.Set("error", JsonValue.String(
+                                "Ошибки в " + (int)innerErrors.Value + " строках внутри команды, подробности в result.results."));
+                            failed++;
+                            results.Add(row);
+                            if (!continueOnError)
+                            {
+                                break;
+                            }
+
+                            index++;
+                            continue;
+                        }
+
+                        row.Set("ok", JsonValue.FromBoolean(true));
                         succeeded++;
                     }
                     catch (Exception exception)

@@ -30,16 +30,24 @@ namespace Neuro.RevitMcp
 
             var options = new PDFExportOptions();
             options.Combine = combine;
+
+            // [ai-assisted] Revit appends .pdf to FileName itself: strip the user extension, report the real path
+            var baseName = fileName;
+            if (combine && baseName is not null && baseName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                baseName = baseName.Substring(0, baseName.Length - 4);
+            }
+
             if (combine)
             {
-                options.FileName = fileName;
+                options.FileName = baseName;
             }
 
             var exported = new List<string>();
             if (combine)
             {
                 document.Export(outputFolder, ids, options);
-                exported.Add(Path.Combine(outputFolder, fileName));
+                exported.Add(Path.Combine(outputFolder, baseName + ".pdf"));
             }
             else
             {
