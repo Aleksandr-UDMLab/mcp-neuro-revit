@@ -1,5 +1,7 @@
 # Reference
 
+![Diagram showing how the MCP client connects through stdio to the Neuro server, then through 127.0.0.1 to the Revit add-in, and finally through the Revit API to Revit.](assets/neuro-workflow.svg)
+
 Neuro Revit MCP 1.4.2 exposes exactly 46 MCP tools. The names below follow the `McpServerTool` registrations in [RevitTools.cs](../src/Neuro.RevitMcp.Server/RevitTools.cs), [StartupTools.cs](../src/Neuro.RevitMcp.Server/StartupTools.cs), [DiagnosticsTools.cs](../src/Neuro.RevitMcp.Server/DiagnosticsTools.cs), [ModelInspectionTools.cs](../src/Neuro.RevitMcp.Server/ModelInspectionTools.cs), and [TestScenarioTools.cs](../src/Neuro.RevitMcp.Server/TestScenarioTools.cs). Eleven of them were new in 1.4.0.
 
 Version 1.4.1 is a maintenance release: descriptions of all 46 tools and their parameters are in English, while real Russian button labels and local responses are preserved; model snapshots and diffs use stable level ids; journal classification recognizes English and Russian markers without changing the Revit language; and JSON registration preserves existing host configuration more safely.
