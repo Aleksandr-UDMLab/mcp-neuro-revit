@@ -1,69 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="510" viewBox="0 0 1440 510" role="img" aria-labelledby="t d">
-<title id="t">Neuro Revit MCP editorial masthead</title>
-<desc id="d">Editorial banner with UDM Lab and Neuro Revit MCP branding beside a detailed isometric BIM drawing of a multi-storey glazed building, including an exploded burgundy floor, construction axes, dimensions and rooftop plant.</desc>
-<defs>
-<pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#E9E9E9" stroke-opacity=".9"/></pattern>
-<g id="story">
-<polygon points="0,0 176,70 26,132 -150,62" fill="#FFFFFF"/>
-<path d="M-37 16 139 86M-75 31 101 101M-112 47 64 117M44 18 -106 80M88 35 -62 97M132 53 -18 114" stroke="#BFC2C2" stroke-opacity=".45" fill="none"/>
-<polygon points="-150,62 26,132 26,144 -150,74" fill="#E9E9E9"/>
-<polygon points="26,132 176,70 176,82 26,144" fill="#D8D9D9"/>
-<path d="M-150 62 26 132 176 70" fill="none" stroke="currentColor" stroke-width="5" stroke-opacity=".08"/>
-<path d="M0 0 176 70 26 132 -150 62Z" fill="none" stroke="currentColor" stroke-width="1.8"/>
-<polygon points="-150,74 26,144 26,182 -150,112" fill="#DDE0E0" stroke="#595959" stroke-width=".8" stroke-opacity=".72"/>
-<polygon points="26,144 176,82 176,120 26,182" fill="#C9CDCE" stroke="#595959" stroke-width=".8" stroke-opacity=".72"/>
-<path d="M-106 92v38M-62 109v38M-18 127v38M64 129v38M101 113v38M139 98v38" stroke="#595959" stroke-opacity=".5"/>
-<path d="M-150 93 26 163 176 101" fill="none" stroke="#595959" stroke-opacity=".36"/>
-<path d="M-150 74v38M26 144v38M176 82v38" stroke="#2B2D30" stroke-width="2.4" stroke-opacity=".84"/>
-<circle cx="-150" cy="62" r="3" fill="currentColor"/><circle cx="26" cy="132" r="3" fill="currentColor"/><circle cx="176" cy="70" r="3" fill="currentColor"/>
-</g>
-<g id="storySelected">
-<use xlink:href="#story" color="#2B2D30"/>
-<polygon points="0,0 176,70 26,132 -150,62" fill="#8A1538" opacity=".95"/>
-<path d="M-37 16 139 86M-75 31 101 101M-112 47 64 117M44 18 -106 80M88 35 -62 97M132 53 -18 114" stroke="#FFFFFF" stroke-opacity=".48" fill="none"/>
-<path d="M0 0 176 70 26 132 -150 62Z" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>
-<path d="M-150 62 26 132 176 70" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-opacity=".72"/>
-<circle cx="-150" cy="62" r="3.4" fill="#FFFFFF"/><circle cx="26" cy="132" r="3.4" fill="#FFFFFF"/><circle cx="176" cy="70" r="3.4" fill="#FFFFFF"/>
-</g>
-<g id="ahu" stroke="#2B2D30" stroke-width=".8">
-<polygon points="0,0 44,17 22,34 -22,17" fill="#FFFFFF"/>
-<polygon points="-22,17 22,34 22,53 -22,36" fill="#D8D9D9"/>
-<polygon points="22,34 44,17 44,36 22,53" fill="#C4C7C7"/>
-<ellipse cx="9" cy="17" rx="8" ry="4" transform="rotate(22 9 17)" fill="none" stroke="#595959"/>
-<path d="M-9 18 13 27M4 8 26 17" stroke="#595959" stroke-opacity=".55"/>
-</g>
-</defs>
-<rect width="1440" height="510" fill="#FAFAFA"/>
-<rect x="680" width="760" height="510" fill="url(#grid)" opacity=".82"/>
-<rect x="680" width="180" height="510" fill="#FAFAFA" opacity=".82"/>
-<rect x="860" width="130" height="510" fill="#FAFAFA" opacity=".42"/>
-<text x="76" y="96" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="26" font-weight="600" fill="#8A1538">UDM Lab</text>
-<text x="76" y="207" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="91" font-weight="700" fill="#1C1C1C">Neuro</text>
-<text x="76" y="302" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="91" font-weight="700" fill="#1C1C1C">Revit <tspan fill="#8A1538">MCP</tspan></text>
-<text x="79" y="352" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="25" fill="#595959">Inspect models. Test add-ins.</text>
-<ellipse cx="1032" cy="449" rx="242" ry="39" fill="#242424" opacity=".06"/>
-<g fill="none" stroke-linecap="round">
-<path d="M915 89 1215 209M1138 93 958 167" stroke="#595959" stroke-opacity=".45" stroke-dasharray="8 8"/>
-<circle cx="915" cy="89" r="4" stroke="#595959"/><circle cx="1215" cy="209" r="4" stroke="#595959"/><circle cx="1138" cy="93" r="4" stroke="#595959"/><circle cx="958" cy="167" r="4" stroke="#595959"/>
-</g>
-<text x="902" y="84" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="12" fill="#595959">A</text><text x="1221" y="214" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="12" fill="#595959">1</text>
-<polygon points="1020,170 1196,240 1046,302 870,232" fill="none" stroke="#8A1538" stroke-opacity=".34" stroke-dasharray="5 7"/>
-<path d="M900 232 980 264M1046 302 1126 334M1196 240 1276 272" stroke="#8A1538" stroke-opacity=".42" stroke-dasharray="4 6"/>
-<use xlink:href="#story" color="#2B2D30" transform="translate(1020 70)"/>
-<use xlink:href="#story" color="#2B2D30" transform="translate(1020 120)"/>
-<use xlink:href="#story" color="#2B2D30" transform="translate(1020 220)"/>
-<use xlink:href="#story" color="#2B2D30" transform="translate(1020 270)"/>
-<g transform="translate(1020 70)">
-<use xlink:href="#ahu" transform="translate(69 22) scale(.82)"/>
-<use xlink:href="#ahu" transform="translate(126 47) scale(.62)"/>
-<path d="M30 31v-19M160 61v-16M30 12h22M160 45h-20" stroke="#595959" stroke-width="2" stroke-opacity=".55"/>
-</g>
-<use xlink:href="#storySelected" transform="translate(1100 202)"/>
-<g fill="none" stroke="#595959" stroke-width="1">
-<path d="M1204 140h52M1204 190h52M1204 240h52M1204 290h52M1204 340h52" stroke-opacity=".42"/>
-<path d="M1256 128v224" stroke-opacity=".75"/>
-<path d="M1250 140h12M1250 190h12M1250 240h12M1250 290h12M1250 340h12"/>
-<circle cx="1256" cy="140" r="2.5" fill="#595959"/><circle cx="1256" cy="190" r="2.5" fill="#595959"/><circle cx="1256" cy="240" r="2.5" fill="#595959"/><circle cx="1256" cy="290" r="2.5" fill="#595959"/><circle cx="1256" cy="340" r="2.5" fill="#595959"/>
-</g>
-<text x="1271" y="245" font-family="'Segoe UI Variable Text','Segoe UI',Arial,sans-serif" font-size="11" letter-spacing="2" fill="#595959" transform="rotate(-90 1271 245)">LEVELS</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 510" width="1440" height="510">
+  <title>Neuro Revit MCP — AI controlling a Revit add-in WPF window</title>
+  <desc>Schematic illustration: AI issues ui_set_value, ui_toggle and ui_click commands through Neuro Revit MCP to controls of an Export sheets WPF dialog in a Revit add-in.</desc>
+  <rect width="1440" height="510" fill="#FAFAFA"/>
+
+  <!-- LEFT brand and headline -->
+  <text x="64" y="88" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="600" fill="#8A1538">UDM Lab</text>
+  <text x="64" y="201" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#1C1C1C">Neuro</text>
+  <text x="64" y="293" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#1C1C1C">Revit</text>
+  <text x="285" y="293" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#8A1538">MCP</text>
+  <text x="66" y="361" font-family="Segoe UI,Arial,sans-serif" font-size="28" fill="#595959">AI controls WPF windows</text>
+  <text x="66" y="399" font-family="Segoe UI,Arial,sans-serif" font-size="28" fill="#595959">in Revit add-ins</text>
+
+  <!-- CENTER command chips -->
+  <rect x="524" y="168" width="225" height="52" rx="10" fill="#F5ECF0"/>
+  <text x="636" y="203" font-family="Consolas,monospace" font-size="24" font-weight="700" fill="#8A1538" text-anchor="middle">ui_set_value</text>
+  <rect x="524" y="249" width="225" height="52" rx="10" fill="#F5ECF0"/>
+  <text x="636" y="284" font-family="Consolas,monospace" font-size="24" font-weight="700" fill="#8A1538" text-anchor="middle">ui_toggle</text>
+  <rect x="524" y="348" width="225" height="52" rx="10" fill="#F5ECF0"/>
+  <text x="636" y="383" font-family="Consolas,monospace" font-size="24" font-weight="700" fill="#8A1538" text-anchor="middle">ui_click</text>
+
+  <!-- RIGHT: subtle backing offset -->
+  <rect x="821" y="61" width="580" height="408" rx="20" fill="#ECECEC"/>
+  <!-- WPF dialog -->
+  <rect x="811" y="51" width="580" height="408" rx="20" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1.5"/>
+
+  <!-- header icon: layered sheets -->
+  <g stroke="#8A1538" stroke-width="2" fill="none">
+    <rect x="852" y="82" width="20" height="24" rx="2"/>
+    <rect x="847" y="87" width="20" height="24" rx="2" fill="#FFFFFF"/>
+    <line x1="851" y1="93" x2="863" y2="93"/>
+    <line x1="851" y1="98" x2="863" y2="98"/>
+    <line x1="851" y1="103" x2="859" y2="103"/>
+  </g>
+  <text x="1101" y="102" font-family="Segoe UI,Arial,sans-serif" font-size="26" font-weight="600" fill="#2B2B2B" text-anchor="middle">Export sheets</text>
+  <g stroke="#595959" stroke-width="2.5" stroke-linecap="round">
+    <line x1="1343" y1="88" x2="1357" y2="102"/>
+    <line x1="1357" y1="88" x2="1343" y2="102"/>
+  </g>
+
+  <!-- body -->
+  <text x="884" y="151" font-family="Segoe UI,Arial,sans-serif" font-size="20" fill="#595959">File name</text>
+  <rect x="884" y="168" width="452" height="52" rx="10" fill="#FFFFFF" stroke="#8A1538" stroke-width="1.5"/>
+  <text x="904" y="202" font-family="Segoe UI,Arial,sans-serif" font-size="24" fill="#1C1C1C">Plans.pdf</text>
+  <line x1="1021" y1="181" x2="1021" y2="207" stroke="#8A1538" stroke-width="2"/>
+
+  <!-- checkbox -->
+  <rect x="884" y="261" width="28" height="28" rx="5" fill="#8A1538"/>
+  <polyline points="890,276 896,283 906,269" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="927" y="283" font-family="Segoe UI,Arial,sans-serif" font-size="23" fill="#1C1C1C">Combine into one PDF</text>
+
+  <!-- buttons -->
+  <rect x="884" y="347" width="210" height="54" rx="10" fill="#242424"/>
+  <text x="989" y="381" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="600" fill="#FFFFFF" text-anchor="middle">Export</text>
+  <rect x="1114" y="347" width="222" height="54" rx="10" fill="#EFEFEF"/>
+  <text x="1225" y="381" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="600" fill="#2B2B2B" text-anchor="middle">Cancel</text>
+
+  <!-- cursor arrow pointing at primary button -->
+  <g transform="translate(1065,382) rotate(-18)">
+    <path d="M0,0 L0,54 L13,43 L21,63 L29,59 L21,40 L36,40 Z" fill="#FFFFFF" stroke="#000000" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- connectors drawn last, over the window edge -->
+  <line x1="749" y1="194" x2="858" y2="194" stroke="#8A1538" stroke-width="2"/>
+  <polygon points="858,189 866,194 858,199" fill="#8A1538"/>
+  <line x1="749" y1="275" x2="858" y2="275" stroke="#8A1538" stroke-width="2"/>
+  <polygon points="858,270 866,275 858,280" fill="#8A1538"/>
+  <line x1="749" y1="374" x2="858" y2="374" stroke="#8A1538" stroke-width="2"/>
+  <polygon points="858,369 866,374 858,379" fill="#8A1538"/>
 </svg>

@@ -1,12 +1,14 @@
-![Neuro Revit MCP — local Revit automation for add-in developers](docs/assets/neuro-hero.svg)
+**English** | [Русский](README.ru.md)
+
+![Neuro Revit MCP controlling a Revit add-in’s WPF dialog](docs/assets/neuro-hero.svg)
 
 # Neuro Revit MCP
 
-Neuro Revit MCP connects AI assistants to Autodesk Revit 2020–2027 on Windows x64. Use it to inspect models, test add-ins and automate repetitive tasks.
+Neuro Revit MCP connects AI assistants to Autodesk Revit 2020–2027 on Windows x64. Use it to inspect models, test add-in WPF dialogs and automate repetitive tasks.
 
 ## How it works
 
-The MCP server and Revit add-in run on the same computer. Ask your assistant to take a snapshot of the walls, run your add-in, then compare snapshots to see which walls changed. [Explore all 46 tools](docs/reference.md).
+The MCP server and Revit add-in run on the same computer. For example, ask the assistant to find the export dialog, enter a file name, check ‘Combine into one PDF’ and click ‘Export’. [Explore all 46 tools](docs/reference.md).
 
 Load the unsigned add-in only if you trust the package. Trusted clients can run code and change the model.
 

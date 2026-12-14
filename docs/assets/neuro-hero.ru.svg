@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="510" viewBox="0 0 1440 510" role="img" aria-labelledby="t d">
+  <title id="t">Neuro Revit MCP — управление WPF-окном плагина Revit</title>
+  <desc id="d">Схематичная иллюстрация: команды ИИ Neuro Revit MCP передаются в элементы окна экспорта листов Revit.</desc>
+  <rect width="1440" height="510" fill="#FAFAFA"/>
+
+  <text x="64" y="88" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="600" fill="#8A1538">UDM Lab</text>
+  <text x="64" y="201" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#1C1C1C">Neuro</text>
+  <text x="64" y="293" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#1C1C1C">Revit</text>
+  <text x="285" y="293" font-family="Segoe UI,Arial,sans-serif" font-size="85" font-weight="700" fill="#8A1538">MCP</text>
+  <text x="66" y="361" font-family="Segoe UI,Arial,sans-serif" font-size="28" fill="#595959">ИИ управляет WPF-окнами</text>
+  <text x="66" y="399" font-family="Segoe UI,Arial,sans-serif" font-size="28" fill="#595959">плагинов Revit</text>
+
+  <g font-family="Consolas,monospace" font-size="24" font-weight="700" fill="#8A1538" text-anchor="middle">
+    <rect x="524" y="168" width="225" height="52" rx="10" fill="#F5ECF0"/>
+    <text x="636.5" y="202">ui_set_value</text>
+    <rect x="524" y="249" width="225" height="52" rx="10" fill="#F5ECF0"/>
+    <text x="636.5" y="283">ui_toggle</text>
+    <rect x="524" y="348" width="225" height="52" rx="10" fill="#F5ECF0"/>
+    <text x="636.5" y="382">ui_click</text>
+  </g>
+
+  <rect x="819" y="59" width="580" height="408" rx="20" fill="#EFEFEF"/>
+  <rect x="811" y="51" width="580" height="408" rx="20" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+
+  <g transform="translate(846 95)" stroke="#8A1538" stroke-width="2" stroke-linejoin="round">
+    <path d="M-11-8h15v19h-15z" fill="#FFFFFF"/>
+    <path d="M-7-12h15v19h-15z" fill="#FFFFFF"/>
+    <path d="M-3-16h15v19h-15z" fill="#FFFFFF"/>
+  </g>
+  <text x="1101" y="102" font-family="Segoe UI,Arial,sans-serif" font-size="26" font-weight="600" fill="#2E2E2E" text-anchor="middle">Экспорт листов</text>
+  <path d="M1342 87L1358 103M1358 87L1342 103" stroke="#595959" stroke-width="2" stroke-linecap="round"/>
+
+  <text x="884" y="151" font-family="Segoe UI,Arial,sans-serif" font-size="20" fill="#595959">Имя файла</text>
+  <rect x="884" y="168" width="452" height="52" rx="10" fill="#FFFFFF" stroke="#8A1538" stroke-width="1.6"/>
+  <text x="904" y="202" font-family="Segoe UI,Arial,sans-serif" font-size="24" fill="#242424">Планы.pdf</text>
+  <path d="M1022 178V211" stroke="#8A1538" stroke-width="2" stroke-linecap="round"/>
+
+  <rect x="884" y="261" width="28" height="28" rx="5" fill="#8A1538"/>
+  <path d="M890 275l6 6 12-13" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="927" y="283" font-family="Segoe UI,Arial,sans-serif" font-size="23" fill="#242424">Объединить в один PDF</text>
+
+  <rect x="884" y="347" width="210" height="54" rx="10" fill="#242424"/>
+  <text x="989" y="382" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="600" fill="#FFFFFF" text-anchor="middle">Экспорт</text>
+  <rect x="1114" y="347" width="222" height="54" rx="10" fill="#F2F2F2"/>
+  <text x="1225" y="382" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="600" fill="#3A3A3A" text-anchor="middle">Отмена</text>
+
+  <path d="M1065 382v34l9-9 6 16 8-3-6-16h14z" fill="#FFFFFF" stroke="#111111" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <g stroke="#8A1538" stroke-width="2" fill="#8A1538">
+    <path d="M749 194H858" fill="none"/>
+    <path d="M866 194l-8-5v10z"/>
+    <path d="M749 275H858" fill="none"/>
+    <path d="M866 275l-8-5v10z"/>
+    <path d="M749 374H858" fill="none"/>
+    <path d="M866 374l-8-5v10z"/>
+  </g>
+</svg>
